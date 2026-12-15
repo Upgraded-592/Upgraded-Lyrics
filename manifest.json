@@ -1,0 +1,25 @@
+
+[
+  {
+    "name": "Upgraded Lyrics",
+    "description": "A feature-rich Spotify lyrics extension that enhances the listening experience with synchronized lyrics, smooth playback tracking, customizable presentation, and seamless Spotify integration. Built entirely in JavaScript, with no external runtime dependencies.",
+    "preview": "image.png",
+    "main": "upgraded-lyrics.js",
+    "readme": "README.md",
+    "authors": [
+      {
+        "name": "Upgraded 592",
+        "url": "https://github.com/Upgraded-592"
+      }
+    ],
+    "tags": [
+      "lyrics",
+      "vibes",
+      "music",
+      "synchronization",
+      "customization",
+      "spotify",
+      "playback"
+    ]
+  }
+]

@@ -1,7 +1,8 @@
 """AI word sync helper for Upgraded Lyrics.
 
 Listens to one full play of a song (Spotify's sound only, kept in memory, never saved),
-times each word with HyperSync, and stores only the timings.
+times each word with HyperSync, and stores only the timings. The extension can also send a song's
+sound itself (/align), which needs no play.
 Self-check: python helper.py --test
 """
 import asyncio
@@ -174,11 +175,18 @@ def timed_lines(lines, aligned):
         text, at, shown = line["text"], 0, []
         for w in al["words"]:
             found = text.find(w["text"], at)
+            shown_text = w["text"]
             if found >= 0:
-                at = found + len(w["text"])
+                # The AI leaves out punctuation; it stays with the word it touches.
+                begin, at = at, found + len(w["text"])
+                while at < len(text) and not text[at].isspace() and not text[at].isalnum():
+                    at += 1
+                before = text[begin:found].split()
+                keep = before[-1] if before and not text[found - 1].isspace() and not any(c.isalnum() for c in before[-1]) else ""
+                shown_text = keep + text[found:at]
             start = round(w["start"] * 1000)
             shown.append({
-                "text": w["text"],
+                "text": shown_text,
                 "startTimeMs": start,
                 "endTimeMs": max(start + 1, round(w["end"] * 1000)),
                 "isPartOfWord": found >= 0 and at < len(text) and not text[at].isspace(),
@@ -256,6 +264,20 @@ def run(j):
         print(f"{j.title}: {j.state} {j.error}", flush=True)
 
 
+def align_sent(raw):
+    """One line of JSON ({"lines": [...]}), then the song as 48 kHz stereo 16-bit samples."""
+    import numpy as np
+    head, _, sound = raw.partition(b"\n")
+    lines = clean_lines(json.loads(head).get("lines") or [])
+    if not lines or not sound or len(sound) % 4:
+        raise ValueError("no lyrics or sound")
+    try:
+        return {"lines": align(lines, np.frombuffer(sound, "<i2").astype(np.float32) / 32768)}
+    except Failed as e:
+        print(f"Sent song: failed {e}", flush=True)
+        return {"error": str(e)}
+
+
 # ---- requests from the extension ----
 def clean_lines(raw):
     lines = []
@@ -324,8 +346,10 @@ class Handler(BaseHTTPRequestHandler):
             body = None
             if self.command == "POST":
                 size = int(self.headers.get("Content-Length") or 0)
-                if size > 1_000_000:
+                if size > (1_000_000 + MAX_SEC * RATE * 4 if url.path == "/align" else 1_000_000):
                     return self.reply(413, {"error": "too large"})
+                if url.path == "/align":
+                    return self.reply(200, align_sent(self.rfile.read(size)))
                 body = json.loads(self.rfile.read(size))
             self.reply(200, handle(url.path, parse_qs(url.query), body))
         except (ValueError, TypeError, AttributeError):
@@ -348,6 +372,10 @@ def self_test():
         [{"words": [w("one", 1, 2), w("two-", 2, 3), w("three", 3, 4)]}, {"words": [w("echo", 4, 5)]},
          {"words": [w("four", 5, 6), w("five", skip=True), w("six", skip=True), w("seven", 8, 9)]}])
     assert [x["isPartOfWord"] for x in got[0]["words"]] == [False, True, False]
+    marks = timed_lines([{"text": 'Oh, (my "love"), two-three'}],
+                        [{"words": [w(t, i, i + 1) for i, t in enumerate(["Oh", "my", "love", "two", "three"])]}])[0]["words"]
+    assert [(x["text"], x["isPartOfWord"]) for x in marks] == [
+        ("Oh,", False), ("(my", False), ('"love"),', False), ("two-", True), ("three", False)], marks
     assert got[0]["bg"]["startTimeMs"] == 4000 and got[0]["singer"] == 2 and len(got) == 2
     assert [x["startTimeMs"] for x in got[1]["words"]] == [5000, 6000, 7000, 8000]
     try:
@@ -356,6 +384,12 @@ def self_test():
     except Failed:
         pass
     assert clean_lines([{"text": " ♪ "}, {"text": "a  b", "singer": None}]) == [{"text": "a b", "singer": 0, "bg": False}]
+    for bad in (b"", b'{"lines": [{"text": "a"}]}\n', b'{"lines": []}\n1234', b'{"lines": [{"text": "a"}]}\n123'):
+        try:
+            align_sent(bad)
+            raise AssertionError("bad request was accepted")
+        except ValueError:
+            pass
     print("ok")
 
 

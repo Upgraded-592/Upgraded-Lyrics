@@ -4120,10 +4120,34 @@ function parseTtmlTime(value) {
   const AI_MODEL_URL = "https://huggingface.co/Upgraded592/upgraded-lyrics-aligner/resolve/353dd232670fadef4e87d642b564c3d379f8faa8"; // the two files named in Aligner/models.ts
   let aiJob = null; // { uri, text } while a song is being timed here
 
+  // The helper times a song on the graphics card (CUDA) in seconds. Returns lines, or null without the helper.
+  async function alignWithHelper(track, lyrics, audio) {
+    if (!await aiCall("/status")) return null;
+    const decoded = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(await audio.arrayBuffer());
+    if (Math.abs(decoded.duration - track.durationSec) > 3) throw new Error("wrong-length");
+    const left = decoded.getChannelData(0);
+    const right = decoded.getChannelData(decoded.numberOfChannels > 1 ? 1 : 0);
+    const samples = new Int16Array(left.length * 2);
+    for (let i = 0; i < left.length; i++) {
+      samples[2 * i] = Math.max(-1, Math.min(1, left[i])) * 32767;
+      samples[2 * i + 1] = Math.max(-1, Math.min(1, right[i])) * 32767;
+    }
+    const res = await fetch(`${AI_URL}/align`, {
+      method: "POST",
+      body: new Blob([JSON.stringify({ lines: aiLines(lyrics) }), "\n", samples]),
+      signal: AbortSignal.timeout(6 * 60000),
+    }).catch(() => null);
+    const reply = res?.ok ? await res.json() : null;
+    if (!reply?.lines) console.warn("[Upgraded Lyrics] The AI sync helper failed:", reply?.error || res?.status || "no answer");
+    return reply?.lines || null;
+  }
+
   // Times the words on this computer. Returns the lyrics, or a message for the user when it can't.
   async function alignHere(track, link, report) {
-    const timed = [currentLyrics, ...(sourceResults.get(track.uri) || [])]
-      .find((l) => l && !l.ai && l.type !== "static" && l.lines?.length);
+    // What is on screen, unless that is AI timing already; then the best other source.
+    const usable = [currentLyrics, ...(sourceResults.get(track.uri) || [])]
+      .filter((l) => l && !l.ai && l.type !== "static" && l.lines?.length);
+    const timed = usable.find((l) => l === currentLyrics) || usable.find((l) => l.type === "syllable") || usable[0];
     if (!timed || !track.durationSec) return "AI sync needs lyrics with line timing, and no source has them for this song.";
     const bridge = await fetch(`${BRIDGE_URL}/health`, { signal: AbortSignal.timeout(4000) }).catch(() => null);
     if (!bridge?.ok) return "Start Composer Bridge, and add https://xpui.app.spotify.com to its allowed origins.";
@@ -4135,13 +4159,17 @@ function parseTtmlTime(value) {
       report("Getting the audio...");
       const audio = await fetch(`${BRIDGE_URL}/audio/${enc(videoId)}`, { signal: AbortSignal.timeout(180000) });
       if (!audio.ok) return "Composer Bridge couldn't get this song's audio.";
+      const sound = await audio.blob();
+      report("Timing the words...");
+      const made = await alignWithHelper(track, timed, sound);
+      if (made) return { type: "syllable", ai: true, provider: AI_PROVIDER, lines: made };
       const { alignSong } = await import(ALIGNER_URL);
       const lines = timed.lines.map((l) => ({
         text: l.words?.length ? l.words.map((w) => w.text + (w.isPartOfWord ? "" : " ")).join("").trim() : l.text || "",
         begin: l.startTimeMs / 1000,
         end: (l.endTimeMs ?? l.startTimeMs) / 1000,
       }));
-      const words = await alignSong(await audio.blob(), lines, {
+      const words = await alignSong(sound, lines, {
         modelBase: AI_MODEL_URL,
         duration: track.durationSec,
         signal: AbortSignal.timeout(20 * 60000),

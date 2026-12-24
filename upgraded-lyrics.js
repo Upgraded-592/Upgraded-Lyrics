@@ -1081,19 +1081,16 @@
     const link = settingsEl("input", "ul-set-text");
     link.type = "url";
     link.placeholder = "YouTube link (optional)";
-    link.setAttribute("aria-label", "YouTube Music link of this song, for AI sync");
+    link.setAttribute("aria-label", "YouTube link of this song, for AI sync (optional)");
+    link.addEventListener("input", () => { aiNote = null; showStatus(); }); // a new link is a new try
     const ctl = settingsEl("div", "ul-set-ctl");
     ctl.appendChild(link);
     const go = settingsEl("button", "ul-btn", "Sync");
-    let working = false;
-    let message = "";
     go.addEventListener("click", async () => {
-      go.disabled = working = true;
-      desc.textContent = "Timing the words. This can take a few minutes...";
-      message = await startManualAiSync(link.value.trim());
-      desc.textContent = message || idle;
-      go.disabled = working = false;
-      await showStatus();
+      const run = startManualAiSync(link.value.trim());
+      showStatus();
+      await run;
+      showStatus();
     });
     ctl.appendChild(go);
     if (aiManualUris().includes(currentTrackUri) || (sourceResults.get(currentTrackUri) || []).some((l) => l.provider === AI_PROVIDER)) {
@@ -1108,23 +1105,20 @@
     }
     row.append(label, ctl);
 
-    // Progress of timing on this computer; without any, only the button's own message shows.
+    // This button's progress or result; without either, what automatic AI sync is doing.
     async function showStatus() {
-      if (aiJob) {
-        go.disabled = true;
-        desc.textContent = aiJob.uri === currentTrackUri ? aiJob.text : "Another song is still being timed.";
-        return;
-      }
-      const st = await aiCall("/status");
-      if (working) return;
-      const here = st?.uri === currentTrackUri;
-      const busy = here && ["waiting", "recording", "aligning"].includes(st.state);
-      go.disabled = busy;
-      desc.textContent = busy && st.state === "aligning" ? "Timing the words..."
-        : busy ? "Listening. Let the song play to the end without pausing or skipping."
-        : here && st.state === "failed" ? st.error
-        : here && st.state === "done" ? "Done. The AI timing shows the next time this song plays."
-        : message || idle;
+      const auto = aiJob || await aiCall("/status");
+      const note = aiNote?.uri === currentTrackUri ? aiNote : null;
+      const state = !aiJob && auto?.uri === currentTrackUri ? auto.state : "";
+      go.textContent = note?.sound ? "Use anyway" : "Sync";
+      go.disabled = !!aiJob || state === "aligning";
+      desc.textContent = aiJob ? (aiJob.uri === currentTrackUri ? aiJob.text : "Another song is still being timed.")
+        : state === "aligning" ? "Timing the words..."
+        : note ? note.text
+        : state === "waiting" || state === "recording" ? "Automatic AI sync is listening while this song plays. Press Sync to time it now instead."
+        : state === "failed" ? `Automatic AI sync stopped: ${auto.error} Press Sync to time it now instead.`
+        : state === "done" ? "Done. The AI timing shows the next time this song plays."
+        : idle;
     }
     showStatus();
     const timer = setInterval(() => (row.isConnected ? showStatus() : clearInterval(timer)), 3000);
@@ -4119,12 +4113,12 @@ function parseTtmlTime(value) {
   const ALIGNER_URL = "https://cdn.jsdelivr.net/gh/Upgraded-592/Upgraded-Lyrics@main/upgraded-lyrics-aligner.js";
   const AI_MODEL_URL = "https://huggingface.co/Upgraded592/upgraded-lyrics-aligner/resolve/353dd232670fadef4e87d642b564c3d379f8faa8"; // the two files named in Aligner/models.ts
   let aiJob = null; // { uri, text } while a song is being timed here
+  let aiNote = null; // { uri, text, sound }: how the last Sync ended. sound: a video of another length that the user may still use
 
-  // The helper times a song on the graphics card (CUDA) in seconds. Returns lines, or null without the helper.
-  async function alignWithHelper(track, lyrics, audio) {
-    if (!await aiCall("/status")) return null;
-    const decoded = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(await audio.arrayBuffer());
-    if (Math.abs(decoded.duration - track.durationSec) > 3) throw new Error("wrong-length");
+  const decodeSound = async (blob) => new OfflineAudioContext(2, 1, 48000).decodeAudioData(await blob.arrayBuffer());
+
+  // The helper times a song on the graphics card (CUDA) in seconds. Returns lines, or null when it can't.
+  async function alignWithHelper(lyrics, decoded) {
     const left = decoded.getChannelData(0);
     const right = decoded.getChannelData(decoded.numberOfChannels > 1 ? 1 : 0);
     const samples = new Int16Array(left.length * 2);
@@ -4142,32 +4136,59 @@ function parseTtmlTime(value) {
     return reply?.lines || null;
   }
 
-  // Times the words on this computer. Returns the lyrics, or a message for the user when it can't.
-  async function alignHere(track, link, report) {
+  // Times the words on this computer. Returns the lyrics, or { text, sound } for aiNote when it can't.
+  // sound: a video of another length that the user already agreed to use.
+  async function alignHere(track, link, sound, report) {
+    const helper = await aiCall("/status"); // it needs only the words, not when each line starts
     // What is on screen, unless that is AI timing already; then the best other source.
     const usable = [currentLyrics, ...(sourceResults.get(track.uri) || [])]
-      .filter((l) => l && !l.ai && l.type !== "static" && l.lines?.length);
-    const timed = usable.find((l) => l === currentLyrics) || usable.find((l) => l.type === "syllable") || usable[0];
-    if (!timed || !track.durationSec) return "AI sync needs lyrics with line timing, and no source has them for this song.";
+      .filter((l) => l && !l.ai && l.lines?.length && (helper || l.type !== "static"));
+    const timed = usable.find((l) => l === currentLyrics) || usable.find((l) => l.type === "syllable")
+      || usable.find((l) => l.type === "line") || usable[0];
+    if (!timed || !track.durationSec) return { text: "AI sync needs lyrics with line timing, and no source has them for this song." };
     const bridge = await fetch(`${BRIDGE_URL}/health`, { signal: AbortSignal.timeout(4000) }).catch(() => null);
-    if (!bridge?.ok) return "Start Composer Bridge, and add https://xpui.app.spotify.com to its allowed origins.";
+    if (!bridge?.ok) return { text: "Start Composer Bridge, and add https://xpui.app.spotify.com to its allowed origins." };
     const pasted = link.match(/(?:[?&]v=|youtu\.be\/)([\w-]{11})(?![\w-])/)?.[1];
-    if (link && !pasted) return "That isn't a YouTube link to a song.";
-    let videoId = pasted || (sourceResults.get(track.uri) || []).find((l) => l.unisonAttribution?.videoId)?.unisonAttribution.videoId;
-    if (!videoId) {
-      report("Finding the song on YouTube...");
+    if (link && !pasted) return { text: "That isn't a YouTube link to a song." };
+    const unisonVideo = () => (sourceResults.get(track.uri) || []).find((l) => l.unisonAttribution?.videoId)?.unisonAttribution.videoId;
+    const search = async () => {
+      report("Finding the song on YouTube Music...");
       // YouTube gives web pages no search results, so the helper searches.
-      videoId = (await aiCall("/find", { title: track.title, artists: track.artists, seconds: track.durationSec }, 45000))?.videoId;
-      if (!videoId) return "Paste this song's YouTube Music link in the box, then press Sync again.";
-    }
+      return (await aiCall("/find", { title: track.title, artists: track.artists, seconds: track.durationSec }, 20000))?.videoId;
+    };
     try {
-      report("Getting the audio...");
-      const audio = await fetch(`${BRIDGE_URL}/audio/${enc(videoId)}`, { signal: AbortSignal.timeout(180000) });
-      if (!audio.ok) return "Composer Bridge couldn't get this song's audio.";
-      const sound = await audio.blob();
+      let decoded = sound && await decodeSound(sound);
+      if (!sound) {
+        let problem = "Paste this song's YouTube or YouTube Music link in the box, then press Sync again.";
+        let off = 0;
+        for (const pick of pasted ? [() => pasted] : [unisonVideo, search]) {
+          const videoId = await pick();
+          if (!videoId) continue;
+          report("Getting the audio...");
+          const audio = await fetch(`${BRIDGE_URL}/audio/${enc(videoId)}`, { signal: AbortSignal.timeout(180000) });
+          if (!audio.ok) {
+            sound = null; // a video of another length is no use when the right one exists
+            problem = "Composer Bridge couldn't get this song's audio from YouTube. Try again in a moment.";
+            continue;
+          }
+          sound = await audio.blob();
+          decoded = await decodeSound(sound);
+          off = decoded.duration - track.durationSec;
+          if (Math.abs(off) <= 3) break;
+        }
+        if (!sound) return { text: problem };
+        if (Math.abs(off) > 3) {
+          return {
+            text: `This video is ${Math.round(Math.abs(off))} s ${off > 0 ? "longer" : "shorter"} than the song on Spotify, so the timing may be off. `
+              + `Use it anyway, or ${pasted ? "clear the link to search for the exact song" : "paste another link"}.`,
+            sound,
+          };
+        }
+      }
       report("Timing the words...");
-      const made = await alignWithHelper(track, timed, sound);
+      const made = helper && await alignWithHelper(timed, decoded);
       if (made) return { type: "syllable", ai: true, provider: AI_PROVIDER, lines: made };
+      if (timed.type === "static") return { text: "The AI couldn't match these lyrics to the song." };
       const { alignSong } = await import(ALIGNER_URL);
       const lines = timed.lines.map((l) => ({
         text: l.words?.length ? l.words.map((w) => w.text + (w.isPartOfWord ? "" : " ")).join("").trim() : l.text || "",
@@ -4176,14 +4197,14 @@ function parseTtmlTime(value) {
       }));
       const words = await alignSong(sound, lines, {
         modelBase: AI_MODEL_URL,
-        duration: track.durationSec,
+        duration: decoded.duration, // compared with the song's length above
         signal: AbortSignal.timeout(20 * 60000),
         onProgress: (stage, done, total) => report(stage === "download"
           ? `Loading the AI model: ${Math.round((100 * done) / total)}% (420 MB, downloaded once)`
           : `Timing the words: line ${done} of ${total}`),
       });
       const sung = lines.filter((l) => l.text).length;
-      if (words.filter(Boolean).length < sung * 0.7) return "The AI couldn't match these lyrics to the song.";
+      if (words.filter(Boolean).length < sung * 0.7) return { text: "The AI couldn't match these lyrics to the song." };
       return {
         type: "syllable",
         ai: true,
@@ -4199,46 +4220,42 @@ function parseTtmlTime(value) {
       };
     } catch (err) {
       console.warn("[Upgraded Lyrics] AI sync on this computer failed:", err);
-      return err?.message === "wrong-length"
-        ? "That video has a different length than the song on Spotify. Paste a link to the same version."
-        : "AI sync failed on this computer. Try again later.";
+      return { text: "AI sync failed on this computer. Try again later." };
     }
   }
 
-  // Returns a message for the user.
+  // Never plays or records the song. The outcome goes to aiNote.
   async function startManualAiSync(link = "") {
-    if (aiJob) return "Another song is still being timed.";
+    if (aiJob) return;
+    const uri = currentTrackUri;
     const track = getTrackInfo();
-    const lyrics = currentLyrics;
-    if (!track || track.uri !== currentTrackUri || !lyrics?.lines?.length) return "This song has no lyrics to sync yet.";
-    if (localStorage.getItem(TRACK_TTML_PREFIX + track.uri)) return "This song uses your own TTML file. Remove it first, under Edit song.";
-    const remember = () => localStorage.setItem(AI_MANUAL_KEY, JSON.stringify([...new Set([...aiManualUris(), track.uri])]));
-    const synced = await lrcRedAiSync(track);
-    if (synced) {
-      remember();
-      showAiSync(track, synced);
-      return "Done.";
+    const agreed = aiNote?.uri === uri ? aiNote.sound : null;
+    aiJob = { uri, text: "Timing the words. This can take a few minutes..." };
+    aiNote = null;
+    try {
+      if (!track || track.uri !== uri || !currentLyrics?.lines?.length) {
+        aiNote = { uri, text: "This song has no lyrics to sync yet." };
+      } else if (localStorage.getItem(TRACK_TTML_PREFIX + uri)) {
+        aiNote = { uri, text: "This song uses your own TTML file. Remove it first, under Edit song." };
+      } else {
+        const synced = !agreed && await lrcRedAiSync(track);
+        const made = synced || await alignHere(track, link, agreed, (text) => { aiJob.text = text; });
+        if (made.lines) {
+          if (!synced) await (await caches.open(AI_CACHE)).put(aiCacheKey(uri), new Response(JSON.stringify({ lines: made.lines })));
+          localStorage.setItem(AI_MANUAL_KEY, JSON.stringify([...new Set([...aiManualUris(), uri])]));
+          aiCall("/cancel", { uri }); // automatic AI sync needn't listen any more
+          showAiSync(track, made);
+        }
+        aiNote = { uri, text: made.text || "Done.", sound: made.sound };
+      }
+    } finally {
+      aiJob = null;
     }
-    aiJob = { uri: track.uri, text: "Timing the words..." };
-    const made = await alignHere(track, link, (text) => { aiJob.text = text; }).finally(() => { aiJob = null; });
-    if (typeof made !== "string") {
-      await (await caches.open(AI_CACHE)).put(aiCacheKey(track.uri), new Response(JSON.stringify({ lines: made.lines })));
-      remember();
-      showAiSync(track, made);
-      return "Done.";
-    }
-    if (track.uri !== getTrackInfo()?.uri || !await aiCall("/record", { uri: track.uri, title: track.origTitle, force: true })) {
-      return made;
-    }
-    await aiCall("/lines", { uri: track.uri, lines: aiLines(lyrics) });
-    remember();
-    Spicetify.Player.seek(0);
-    if (!Spicetify.Player.isPlaying()) Spicetify.Player.play();
-    return "";
   }
 
   async function removeAiSync() {
     const uri = currentTrackUri;
+    aiNote = null;
     await (await caches.open(AI_CACHE)).delete(aiCacheKey(uri));
     await aiCall("/delete", { uri });
     localStorage.setItem(AI_MANUAL_KEY, JSON.stringify(aiManualUris().filter((u) => u !== uri)));

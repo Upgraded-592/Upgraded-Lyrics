@@ -17,12 +17,12 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from urllib.request import Request, urlopen
 
 PORT = 4877
 ORIGIN = "https://xpui.app.spotify.com"  # only Spotify's own page may use the helper
 HOME = Path(os.environ["LOCALAPPDATA"]) / "UpgradedLyrics" / "ai"
 RATE = 48000
-YT_DLP = Path.home() / ".composer-bridge" / "yt-dlp.exe"  # Composer Bridge keeps it up to date
 MAX_SEC = 600  # shortcut: longer songs may not fit in 12 GB of video memory; split them if ever needed
 
 
@@ -31,8 +31,8 @@ class Failed(Exception):
 
 
 class Job:
-    def __init__(self, uri, title, force):
-        self.uri, self.title, self.force = uri, title, force
+    def __init__(self, uri, title):
+        self.uri, self.title = uri, title
         self.lines = None
         self.cancelled = False
         self.state = "waiting"
@@ -280,35 +280,49 @@ def align_sent(raw):
         return {"error": str(e)}
 
 
-# ---- finding the song on YouTube ----
+# ---- finding the song on YouTube Music ----
 VERSIONS = re.compile(r"\b(remix|mix|live|cover|karaoke|instrumental|sped|slowed|nightcore|reverb|8d|acoustic|reaction|demo)\b", re.I)
 
 
 def pick_video(rows, title, artists, seconds):
-    """Id of the same recording among (id, title, channel, seconds) rows, or None. YouTube's own song uploads win."""
+    """Id of the first (id, title, artists, seconds) row that is the same recording, or None."""
     key = lambda s: "".join(c for c in s.casefold() if c.isalnum())
     versions = lambda s: {v.lower() for v in VERSIONS.findall(s)}
     plain = key(re.sub(r"\s*[(\[].*?[)\]]|\s+-\s.*$", "", title)) or key(title)
     singers = [k for k in map(key, artists.split(",")) if k]
-    fits = [r for r in rows if abs(r[3] - seconds) <= 2 and plain in key(r[1]) and versions(r[1]) == versions(title)
-            and any(k in key(r[1] + r[2]) for k in singers)]
-    return min(fits, key=lambda r: not r[2].endswith(" - Topic"), default=(None,))[0]
+    return next((r[0] for r in rows if abs(r[3] - seconds) <= 2 and plain in key(r[1]) and versions(r[1]) == versions(title)
+                 and any(k in key(r[1] + r[2]) for k in singers)), None)
+
+
+def song_rows(o):
+    """(id, title, artists, seconds) of every song in YouTube Music's answer."""
+    item = o.get("musicResponsiveListItemRenderer") if isinstance(o, dict) else None
+    if item:
+        title, about = ("".join(r["text"] for r in c["musicResponsiveListItemFlexColumnRenderer"]["text"].get("runs", []))
+                        for c in item["flexColumns"][:2])
+        about = about.split(" • ")  # artists, album, length
+        if "playlistItemData" in item and re.fullmatch(r"(\d+:)?\d+:\d\d", about[-1]):
+            seconds = sum(int(n) * 60 ** i for i, n in enumerate(reversed(about[-1].split(":"))))
+            yield item["playlistItemData"]["videoId"], title, about[0], seconds
+    elif isinstance(o, (dict, list)):
+        for v in o.values() if isinstance(o, dict) else o:
+            yield from song_rows(v)
 
 
 def find_video(body):
     title, artists = (" ".join(str(body.get(k) or "").split())[:200] for k in ("title", "artists"))
     seconds = float(body.get("seconds") or 0)
-    if not title or not artists or not seconds or not YT_DLP.exists():
+    if not title or not artists or not seconds:
         return {}
+    ask = {"context": {"client": {"clientName": "WEB_REMIX", "clientVersion": time.strftime("1.%Y%m%d.01.00"), "hl": "en"}},
+           "query": f"{artists.split(',')[0]} {title}", "params": "EgWKAQIIAWoKEAkQBRAKEAMQBA=="}  # params: songs only
     try:
-        r = subprocess.run([str(YT_DLP), "--ignore-config", "--no-warnings", "--flat-playlist", "--encoding", "utf-8", "--print",
-                            "%(id)s\t%(title)s\t%(channel)s\t%(duration)s", f"ytsearch15:{artists.split(',')[0]} {title}"],
-                           capture_output=True, timeout=40, creationflags=subprocess.CREATE_NO_WINDOW)
-    except subprocess.TimeoutExpired:
+        with urlopen(Request("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", json.dumps(ask).encode(),
+                             {"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"}), timeout=15) as reply:
+            return {"videoId": pick_video(song_rows(json.load(reply)), title, artists, seconds)}
+    except (OSError, LookupError, TypeError, ValueError) as e:  # offline, or YouTube changed its answer
+        print(f"YouTube Music search failed: {e!r}", flush=True)
         return {}
-    rows = [line.split("\t") for line in r.stdout.decode("utf8", "replace").splitlines()]
-    rows = [(*row[:3], float(row[3])) for row in rows if len(row) == 4 and row[3].replace(".", "", 1).isdigit()]
-    return {"videoId": pick_video(rows, title, artists, seconds)}
 
 
 # ---- requests from the extension ----
@@ -336,19 +350,17 @@ def handle(path, query, body):
         if body is None:
             return {"error": "unknown request"}
         if path == "/record":
-            force = bool(body.get("force"))
-            if song_file(uri).exists() and not force:
+            if song_file(uri).exists():
                 return {"saved": True}
             if job and job.state in ("waiting", "recording"):
                 job.cancelled = True
-            job = Job(uri, str(body.get("title") or "")[:500], force)
+            job = Job(uri, str(body.get("title") or "")[:500])
             threading.Thread(target=run, args=(job,), daemon=True).start()
         elif path == "/lines":
-            # A manual run keeps the lyrics the user chose.
-            if current and not (current.force and current.lines):
+            if current:
                 current.lines = clean_lines(body.get("lines") or [])
         elif path == "/cancel":
-            if current and not current.force:
+            if current:
                 current.cancelled = True
         elif path == "/delete":
             song_file(uri).unlink(missing_ok=True)
@@ -425,10 +437,13 @@ def self_test():
             raise AssertionError("bad request was accepted")
         except ValueError:
             pass
-    rows = [("remix", "Ann - Song (X Remix)", "Ann", 200), ("long", "Ann - Song", "Ann", 260), ("other", "Bob - Song", "Bob", 200),
-            ("lyrics", "Ann - Song (Lyrics)", "Fan", 201), ("topic", "Song", "Ann - Topic", 200)]
-    assert pick_video(rows, "Song (feat. Cy)", "Ann, Cy", 200) == "topic"
-    assert pick_video(rows[:4], "Song", "Ann", 200) == "lyrics"
+    column = lambda t: {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": t}]}}}
+    item = lambda i, *t: {"musicResponsiveListItemRenderer": {"playlistItemData": {"videoId": i}, "flexColumns": [*map(column, t)]}}
+    rows = [*song_rows({"a": [item("remix", "Song (X Remix)", "Ann • Album • 3:20"), item("long", "Song", "Ann • Album • 4:20"),
+                              {"b": item("other", "Song", "Bob • Album • 3:20")}, item("none", "Song", "Ann • Album"),
+                              item("right", "Song (feat. Cy)", "Ann & Cy • Album • 3:21"), item("hour", "Song", "Ann • Album • 1:00:05")]})]
+    assert [(r[0], r[3]) for r in rows] == [("remix", 200), ("long", 260), ("other", 200), ("right", 201), ("hour", 3605)]
+    assert pick_video(rows, "Song", "Ann", 200) == "right"
     assert pick_video(rows, "Song - X Remix", "Ann", 200) == "remix"
     assert pick_video(rows[:3], "Song", "Ann", 200) is None
     print("ok")

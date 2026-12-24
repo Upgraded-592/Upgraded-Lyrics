@@ -74,9 +74,9 @@ When lrc.red can't time a song, **Sync this song with AI** can do it inside Spot
 
 1. Install [Composer Bridge](https://github.com/better-lyrics/composer-bridge) and keep it running.
 2. In its networking settings, add `https://xpui.app.spotify.com` to the allowed origins, then restart it. Every Spicetify extension you use can then reach Bridge.
-3. Open **Settings > Quick settings**, and press **Sync** next to **Sync this song with AI**. The video comes from Unison if it knows the song, otherwise from a YouTube search by the helper below. Without either, paste the song's YouTube Music link in the box first. A pasted link always wins.
+3. Open **Settings > Quick settings**, and press **Sync** next to **Sync this song with AI**. The video comes from Unison if it knows the song, otherwise from a YouTube Music search by the helper below. Without either, paste the song's YouTube or YouTube Music link in the box first. A pasted link always wins. If a video is more than 3 seconds longer or shorter than the song, you get a warning first and can use it anyway.
 
-It takes about 2 to 3 minutes, and you can keep listening. With an NVIDIA graphics card, run the local backup's helper below as well: it then uses CUDA and takes about 30 seconds. The first time also downloads a 420 MB model from [Hugging Face](https://huggingface.co/Upgraded592/upgraded-lyrics-aligner). The song needs lyrics with line timing. A video of a different length is refused, but wrong lyrics are not noticed, so check the lyrics first. Bridge downloads the audio from YouTube, which YouTube's terms don't allow; whether to use it is up to you.
+It takes about 2 to 3 minutes, and you can keep listening. With an NVIDIA graphics card, run the local backup's helper below as well: it then uses CUDA and takes about 30 seconds. The first time also downloads a 420 MB model from [Hugging Face](https://huggingface.co/Upgraded592/upgraded-lyrics-aligner). The song needs lyrics with line timing; with the helper, any lyrics will do. Wrong lyrics are not noticed, so check them first. Bridge downloads the audio from YouTube, which YouTube's terms don't allow; whether to use it is up to you.
 
 ### Local backup (Windows, advanced)
 
@@ -85,7 +85,7 @@ When lrc.red can't time a song, the extension uses a helper on your own PC if it
 1. Download this repository and run `AiSync\setup.ps1` once.
 2. Run `AiSync\start.ps1` whenever you want to use it. Close its window to stop it.
 
-The helper listens to one full play with the lyrics open, and the word timing shows from the next play. Pausing, skipping or moving the song cancels it. Only Spotify's sound is heard, it stays in memory, and only the timings are saved.
+**Sync this song with AI** never needs a full play. Only the automatic **AI sync** switch does: while a song without word timing plays with the lyrics open, the helper listens to it, and the word timing shows from the next play. Pausing, skipping or moving the song cancels it. Only Spotify's sound is heard, it stays in memory, and only the timings are saved.
 
 It uses [HyperSync](https://github.com/HyperAGILab/HyperSync), whose model is for non-commercial use only (CC BY-NC-SA 4.0).
 

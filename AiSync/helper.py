@@ -153,6 +153,27 @@ async def record(j):
 
 
 # ---- alignment ----
+# U+0900 to U+0972 in Latin letters; the extension has the same list
+DEVANAGARI = (",n,n,,a,a,a,i,i,u,u,ri,l,e,e,e,ai,o,o,o,au,k,kh,g,gh,ng,ch,chh,j,jh,ny,t,th,d,dh,n,t,th,d,dh,n,n,p,ph,b,bh,m,y,r,r,l,l,l,v,sh,sh,s,h,"
+              "e,o,,,a,i,i,u,u,ri,ri,e,e,e,ai,o,o,o,au,,e,au,om,,,,,e,u,u,k,kh,g,z,d,dh,f,y,ri,l,l,l,।,॥,0,1,2,3,4,5,6,7,8,9,,,a").split(",")
+
+
+def latin(text):
+    """text with its Devanagari in Latin letters, because HyperSync can't read Devanagari,
+    and for each character of that its place in text."""
+    # A consonant ends in "a" before another letter, or as a word of its own.
+    own_a = {m.end() - 1 for m in re.finditer("[\u0915-\u0939\u0958-\u095f]\u093c?(?:(?=[\u0900-\u0939\u0958-\u0963])|(?<![\u0900-\u0963].)(?![\u0900-\u0963]))", text)}
+    new, places = "", []
+    for i, c in enumerate(text):
+        if "\u0900" <= c <= "\u0972":
+            c = DEVANAGARI[ord(c) - 0x900] + "a" * (i in own_a)
+        elif c in "\u200c\u200d":  # joiners inside a word
+            c = ""
+        new += c
+        places += [i] * len(c)
+    return new, places + [len(text)]
+
+
 def timed_lines(lines, aligned):
     """Lyric lines plus HyperSync's lines -> the extension's line format (times in ms)."""
     if len(lines) != len(aligned):
@@ -175,23 +196,24 @@ def timed_lines(lines, aligned):
     out = []
     for line, al in zip(lines, aligned):
         text, at, shown = line["text"], 0, []
+        sent, places = latin(text)
         for w in al["words"]:
-            found = text.find(w["text"], at)
+            found = sent.find(w["text"], at)
             shown_text = w["text"]
             if found >= 0:
                 # The AI leaves out punctuation; it stays with the word it touches.
                 begin, at = at, found + len(w["text"])
-                while at < len(text) and not text[at].isspace() and not text[at].isalnum():
+                while at < len(sent) and not sent[at].isspace() and not sent[at].isalnum():
                     at += 1
-                before = text[begin:found].split()
-                keep = before[-1] if before and not text[found - 1].isspace() and not any(c.isalnum() for c in before[-1]) else ""
-                shown_text = keep + text[found:at]
+                before = sent[begin:found].split()
+                keep = before[-1] if before and not sent[found - 1].isspace() and not any(c.isalnum() for c in before[-1]) else ""
+                shown_text = text[places[found - len(keep)]:places[at]]
             start = round(w["start"] * 1000)
             shown.append({
                 "text": shown_text,
                 "startTimeMs": start,
                 "endTimeMs": max(start + 1, round(w["end"] * 1000)),
-                "isPartOfWord": found >= 0 and at < len(text) and not text[at].isspace(),
+                "isPartOfWord": found >= 0 and at < len(sent) and not sent[at].isspace(),
             })
         if not shown:
             continue
@@ -224,7 +246,7 @@ def align_child():
 
 
 def align(lines, audio):
-    data = json.dumps([l["text"] for l in lines]).encode() + b"\n" + audio.tobytes()
+    data = json.dumps([latin(l["text"])[0] for l in lines]).encode() + b"\n" + audio.tobytes()
     env = {**os.environ, "HF_HUB_OFFLINE": "1", "PYTHONUTF8": "1"}
     with align_lock:
         try:
@@ -423,6 +445,11 @@ def self_test():
                         [{"words": [w(t, i, i + 1) for i, t in enumerate(["Oh", "my", "love", "two", "three"])]}])[0]["words"]
     assert [(x["text"], x["isPartOfWord"]) for x in marks] == [
         ("Oh,", False), ("(my", False), ('"love"),', False), ("two-", True), ("three", False)], marks
+    hindi = 'ज़िंदगी, (क्या "मैं") अ\u200d\u0945प है। न जनम ॐ १२ ok'
+    assert latin(hindi)[0] == 'jindagi, (kya "main") aep hai। na janam om 12 ok', latin(hindi)
+    assert all(latin(chr(c))[0].isascii() for c in range(0x900, 0x973) if c not in (0x964, 0x965)) and len(DEVANAGARI) == 0x73
+    words = timed_lines([{"text": hindi}], [{"words": [w(t, i, i + 1) for i, t in enumerate("jindagi kya main aep hai na janam om 12 ok".split())]}])[0]["words"]
+    assert [x["text"] for x in words] == hindi.split() and not any(x["isPartOfWord"] for x in words), words
     assert got[0]["bg"]["startTimeMs"] == 4000 and got[0]["singer"] == 2 and len(got) == 2
     assert [x["startTimeMs"] for x in got[1]["words"]] == [5000, 6000, 7000, 8000]
     try:

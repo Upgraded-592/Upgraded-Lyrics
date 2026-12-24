@@ -2024,6 +2024,13 @@
         /* no will-change: one GPU layer per letter made scrolling laggy; running animations promote anyway */
       }
 
+      /* Text is only painted inside its box, and Devanagari marks reach above it. */
+      .ul-word,
+      .ul-letter {
+        padding-top: 0.15em;
+        margin-top: -0.15em;
+      }
+
       .ul-word.singing .ul-letter,
       .ul-word.sung .ul-letter {
         background-position: 0% 0;
@@ -4136,6 +4143,15 @@ function parseTtmlTime(value) {
     return reply?.lines || null;
   }
 
+  // U+0900 to U+0972 in Latin letters, because the aligner can't read Devanagari; helper.py has the same list.
+  const DEVANAGARI = (",n,n,,a,a,a,i,i,u,u,ri,l,e,e,e,ai,o,o,o,au,k,kh,g,gh,ng,ch,chh,j,jh,ny,t,th,d,dh,n,t,th,d,dh,n,n,p,ph,b,bh,m,y,r,r,l,l,l,v,sh,sh,s,h,"
+    + "e,o,,,a,i,i,u,u,ri,ri,e,e,e,ai,o,o,o,au,,e,au,om,,,,,e,u,u,k,kh,g,z,d,dh,f,y,ri,l,l,l,।,॥,0,1,2,3,4,5,6,7,8,9,,,a").split(",");
+  const latin = (text) => text
+    // A consonant ends in "a" before another letter, or as a word of its own.
+    .replace(/[\u0915-\u0939\u0958-\u095f]\u093c?(?:(?=[\u0900-\u0939\u0958-\u0963])|(?<![\u0900-\u0963].)(?![\u0900-\u0963]))/g, "$&\u0905")
+    .replace(/([\u0900-\u0972])[\u200c\u200d]?/g, (_, c) => DEVANAGARI[c.charCodeAt(0) - 0x900])
+    .replaceAll("|", "।"); // often typed for it, but the aligner splits words at |
+
   // Times the words on this computer. Returns the lyrics, or { text, sound } for aiNote when it can't.
   // sound: a video of another length that the user already agreed to use.
   async function alignHere(track, link, sound, report) {
@@ -4195,7 +4211,7 @@ function parseTtmlTime(value) {
         begin: l.startTimeMs / 1000,
         end: (l.endTimeMs ?? l.startTimeMs) / 1000,
       }));
-      const words = await alignSong(sound, lines, {
+      const words = await alignSong(sound, lines.map((l) => ({ ...l, text: latin(l.text) })), {
         modelBase: AI_MODEL_URL,
         duration: decoded.duration, // compared with the song's length above
         signal: AbortSignal.timeout(20 * 60000),
@@ -4212,9 +4228,15 @@ function parseTtmlTime(value) {
         lines: timed.lines.map((l, i) => {
           if (!words[i]) return l;
           const ms = (seconds) => Math.round(seconds * 1000);
-          const timedWords = words[i].map((w) => ({
+          let timedWords = words[i].map((w) => ({
             text: w.text, startTimeMs: ms(w.begin), endTimeMs: ms(w.end), isPartOfWord: w.joinsNext,
           }));
+          if (latin(lines[i].text) !== lines[i].text) { // back to the real words
+            const real = lines[i].text.match(/\S+/g);
+            timedWords = mergeSyllables(timedWords);
+            if (timedWords.length !== real.length) return l;
+            timedWords.forEach((w, k) => { w.text = real[k]; });
+          }
           return { ...l, words: timedWords, startTimeMs: timedWords[0].startTimeMs, endTimeMs: timedWords.at(-1).endTimeMs };
         }),
       };
@@ -4427,6 +4449,8 @@ function parseTtmlTime(value) {
     return found;
   }
 
+  const letterSplitter = new Intl.Segmenter(); // keeps Devanagari vowel signs on their letter
+
   // Builds one span per syllable (with letter-wave and fill/lift animations) into container.
   function appendWordSpans(container, words, titleSyllables) {
     words.forEach((w, wIdx) => {
@@ -4441,7 +4465,7 @@ function parseTtmlTime(value) {
       const isHeld = S("letterWave") && dur >= S("heldMinMs") && w.text.trim().length > 1;
       if (motion && (isHeld || (S("titleDance") && titleSyllables.has(wIdx)))) {
         span.classList.add("held");
-        const letters = Array.from(w.text);
+        const letters = Array.from(letterSplitter.segment(w.text), (s) => s.segment);
 			const count = letters.length;
         for (let li = 0; li < count; li++) {
           const ch = letters[li];

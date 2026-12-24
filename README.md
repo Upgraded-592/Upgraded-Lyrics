@@ -76,7 +76,7 @@ When lrc.red can't time a song, **Sync this song with AI** can do it inside Spot
 2. In its networking settings, add `https://xpui.app.spotify.com` to the allowed origins, then restart it. Every Spicetify extension you use can then reach Bridge.
 3. Open **Settings > Quick settings**, paste the song's YouTube Music link next to **Sync this song with AI**, and press **Sync**. If the current lyrics came from Unison, the link is optional.
 
-It takes about 2 to 3 minutes, and you can keep listening. The first time also downloads a 420 MB model. The song needs lyrics with line timing. A video of a different length is refused, but wrong lyrics are not noticed, so check the lyrics first. Bridge downloads the audio from YouTube, which YouTube's terms don't allow; whether to use it is up to you.
+It takes about 2 to 3 minutes, and you can keep listening. The first time also downloads a 420 MB model from [Hugging Face](https://huggingface.co/Upgraded592/upgraded-lyrics-aligner). The song needs lyrics with line timing. A video of a different length is refused, but wrong lyrics are not noticed, so check the lyrics first. Bridge downloads the audio from YouTube, which YouTube's terms don't allow; whether to use it is up to you.
 
 ### Local backup (Windows, advanced)
 

@@ -1083,7 +1083,7 @@
     link.placeholder = "YouTube Music link";
     link.setAttribute("aria-label", "YouTube Music link of this song, for AI sync");
     const ctl = settingsEl("div", "ul-set-ctl");
-    if (AI_MODEL_URL) ctl.appendChild(link);
+    ctl.appendChild(link);
     const go = settingsEl("button", "ul-btn", "Sync");
     let working = false;
     let message = "";
@@ -4117,12 +4117,11 @@ function parseTtmlTime(value) {
 
   const BRIDGE_URL = "http://localhost:7777";
   const ALIGNER_URL = "https://cdn.jsdelivr.net/gh/Upgraded-592/Upgraded-Lyrics@main/upgraded-lyrics-aligner.js";
-  const AI_MODEL_URL = ""; // folder holding the two files named in Aligner/models.ts; empty turns this route off
+  const AI_MODEL_URL = "https://huggingface.co/Upgraded592/upgraded-lyrics-aligner/resolve/353dd232670fadef4e87d642b564c3d379f8faa8"; // the two files named in Aligner/models.ts
   let aiJob = null; // { uri, text } while a song is being timed here
 
   // Times the words on this computer. Returns the lyrics, or a message for the user when it can't.
   async function alignHere(track, link, report) {
-    if (!AI_MODEL_URL) return "AI sync isn't available for this song right now. Try again later.";
     const timed = [currentLyrics, ...(sourceResults.get(track.uri) || [])]
       .find((l) => l && !l.ai && l.type !== "static" && l.lines?.length);
     if (!timed || !track.durationSec) return "AI sync needs lyrics with line timing, and no source has them for this song.";

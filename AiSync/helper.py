@@ -9,6 +9,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -21,6 +22,7 @@ PORT = 4877
 ORIGIN = "https://xpui.app.spotify.com"  # only Spotify's own page may use the helper
 HOME = Path(os.environ["LOCALAPPDATA"]) / "UpgradedLyrics" / "ai"
 RATE = 48000
+YT_DLP = Path.home() / ".composer-bridge" / "yt-dlp.exe"  # Composer Bridge keeps it up to date
 MAX_SEC = 600  # shortcut: longer songs may not fit in 12 GB of video memory; split them if ever needed
 
 
@@ -278,6 +280,37 @@ def align_sent(raw):
         return {"error": str(e)}
 
 
+# ---- finding the song on YouTube ----
+VERSIONS = re.compile(r"\b(remix|mix|live|cover|karaoke|instrumental|sped|slowed|nightcore|reverb|8d|acoustic|reaction|demo)\b", re.I)
+
+
+def pick_video(rows, title, artists, seconds):
+    """Id of the same recording among (id, title, channel, seconds) rows, or None. YouTube's own song uploads win."""
+    key = lambda s: "".join(c for c in s.casefold() if c.isalnum())
+    versions = lambda s: {v.lower() for v in VERSIONS.findall(s)}
+    plain = key(re.sub(r"\s*[(\[].*?[)\]]|\s+-\s.*$", "", title)) or key(title)
+    singers = [k for k in map(key, artists.split(",")) if k]
+    fits = [r for r in rows if abs(r[3] - seconds) <= 2 and plain in key(r[1]) and versions(r[1]) == versions(title)
+            and any(k in key(r[1] + r[2]) for k in singers)]
+    return min(fits, key=lambda r: not r[2].endswith(" - Topic"), default=(None,))[0]
+
+
+def find_video(body):
+    title, artists = (" ".join(str(body.get(k) or "").split())[:200] for k in ("title", "artists"))
+    seconds = float(body.get("seconds") or 0)
+    if not title or not artists or not seconds or not YT_DLP.exists():
+        return {}
+    try:
+        r = subprocess.run([str(YT_DLP), "--ignore-config", "--no-warnings", "--flat-playlist", "--encoding", "utf-8", "--print",
+                            "%(id)s\t%(title)s\t%(channel)s\t%(duration)s", f"ytsearch15:{artists.split(',')[0]} {title}"],
+                           capture_output=True, timeout=40, creationflags=subprocess.CREATE_NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        return {}
+    rows = [line.split("\t") for line in r.stdout.decode("utf8", "replace").splitlines()]
+    rows = [(*row[:3], float(row[3])) for row in rows if len(row) == 4 and row[3].replace(".", "", 1).isdigit()]
+    return {"videoId": pick_video(rows, title, artists, seconds)}
+
+
 # ---- requests from the extension ----
 def clean_lines(raw):
     lines = []
@@ -351,6 +384,8 @@ class Handler(BaseHTTPRequestHandler):
                 if url.path == "/align":
                     return self.reply(200, align_sent(self.rfile.read(size)))
                 body = json.loads(self.rfile.read(size))
+                if url.path == "/find":
+                    return self.reply(200, find_video(body))
             self.reply(200, handle(url.path, parse_qs(url.query), body))
         except (ValueError, TypeError, AttributeError):
             self.reply(400, {"error": "bad request"})
@@ -390,6 +425,12 @@ def self_test():
             raise AssertionError("bad request was accepted")
         except ValueError:
             pass
+    rows = [("remix", "Ann - Song (X Remix)", "Ann", 200), ("long", "Ann - Song", "Ann", 260), ("other", "Bob - Song", "Bob", 200),
+            ("lyrics", "Ann - Song (Lyrics)", "Fan", 201), ("topic", "Song", "Ann - Topic", 200)]
+    assert pick_video(rows, "Song (feat. Cy)", "Ann, Cy", 200) == "topic"
+    assert pick_video(rows[:4], "Song", "Ann", 200) == "lyrics"
+    assert pick_video(rows, "Song - X Remix", "Ann", 200) == "remix"
+    assert pick_video(rows[:3], "Song", "Ann", 200) is None
     print("ok")
 
 

@@ -1080,7 +1080,7 @@
     label.appendChild(desc);
     const link = settingsEl("input", "ul-set-text");
     link.type = "url";
-    link.placeholder = "YouTube Music link";
+    link.placeholder = "YouTube link (optional)";
     link.setAttribute("aria-label", "YouTube Music link of this song, for AI sync");
     const ctl = settingsEl("div", "ul-set-ctl");
     ctl.appendChild(link);
@@ -4060,10 +4060,10 @@ function parseTtmlTime(value) {
   }
 
   // null when the helper isn't running.
-  async function aiCall(path, body) {
+  async function aiCall(path, body, limitMs = 4000) {
     try {
       const res = await fetch(AI_URL + path, {
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(limitMs),
         ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
       });
       return res.ok ? await res.json() : null;
@@ -4153,8 +4153,13 @@ function parseTtmlTime(value) {
     if (!bridge?.ok) return "Start Composer Bridge, and add https://xpui.app.spotify.com to its allowed origins.";
     const pasted = link.match(/(?:[?&]v=|youtu\.be\/)([\w-]{11})(?![\w-])/)?.[1];
     if (link && !pasted) return "That isn't a YouTube link to a song.";
-    const videoId = pasted || (sourceResults.get(track.uri) || []).find((l) => l.unisonAttribution?.videoId)?.unisonAttribution.videoId;
-    if (!videoId) return "Paste this song's YouTube Music link in the box, then press Sync again.";
+    let videoId = pasted || (sourceResults.get(track.uri) || []).find((l) => l.unisonAttribution?.videoId)?.unisonAttribution.videoId;
+    if (!videoId) {
+      report("Finding the song on YouTube...");
+      // YouTube gives web pages no search results, so the helper searches.
+      videoId = (await aiCall("/find", { title: track.title, artists: track.artists, seconds: track.durationSec }, 45000))?.videoId;
+      if (!videoId) return "Paste this song's YouTube Music link in the box, then press Sync again.";
+    }
     try {
       report("Getting the audio...");
       const audio = await fetch(`${BRIDGE_URL}/audio/${enc(videoId)}`, { signal: AbortSignal.timeout(180000) });

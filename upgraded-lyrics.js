@@ -1,8 +1,12 @@
 // NAME: Upgraded Lyrics
-// AUTHOR: Upgraded Lyrics
-// DESCRIPTION: Spicy Lyrics-style synced lyrics extension for Spicetify using SPICY_LYRICS_API_KEY.
+// AUTHOR: Upgraded 592
+// DESCRIPTION: Full-screen synced lyrics from many sources, with optional AI word sync.
 
 (async function UpgradedLyrics() {
+  // A Marketplace install next to a copied file would otherwise run everything twice.
+  if (window.__upgradedLyricsLoaded) return;
+  window.__upgradedLyricsLoaded = true;
+
   // Wait for Spicetify APIs to be ready
   while (
     !window.Spicetify ||
@@ -43,6 +47,29 @@
     return 250; // Default +250ms earlier
   }
 
+  // Per-song fixes, keyed by track uri: { title, artist, offsetMs }. For players whose metadata is wrong
+  // (YouTube in UBAR) and songs whose lyrics are timed for another version. offsetMs adds to the global offset.
+  const TRACK_OVERRIDES_KEY = "upgraded-lyrics:TRACK_OVERRIDES";
+  function readTrackOverrides() {
+    try {
+      return JSON.parse(localStorage.getItem(TRACK_OVERRIDES_KEY) || "{}") || {};
+    } catch (_) {
+      return {};
+    }
+  }
+  // A TTML file added for one song (Edit song), stored apart: it can be large.
+  const TRACK_TTML_PREFIX = "upgraded-lyrics:TRACK_TTML:";
+  const getTrackOverride = (uri) => (uri && readTrackOverrides()[uri]) || {};
+  function setTrackOverride(uri, patch) {
+    if (!uri) return;
+    const all = readTrackOverrides();
+    const next = { ...all[uri], ...patch };
+    for (const k of Object.keys(next)) if (next[k] === "" || next[k] === 0 || next[k] == null) delete next[k];
+    if (Object.keys(next).length) all[uri] = next;
+    else delete all[uri];
+    localStorage.setItem(TRACK_OVERRIDES_KEY, JSON.stringify(all));
+  }
+
   function getApiKey() {
     return (
       localStorage.getItem(STORAGE_KEYS.API_KEY) ||
@@ -67,6 +94,9 @@
   let isOpen = false;
   let currentTrackUri = null;
   const lyricsCache = new Map();
+  let songOffsetMs = 0; // the current song's own offset (getTrackOverride), read every frame
+  let fillSongEdit = null; // refreshes the "Edit song" form for the current track (createUI)
+  const sourceResults = new Map(); // track uri -> lyrics from each source that found it
   const preloadPromises = new Map(); // uri -> in-flight fetchLyricsForTrack promise
   let currentLyrics = null; // { type: 'syllable' | 'line' | 'static', lines: [...] }
   let isLoading = false;
@@ -80,9 +110,31 @@
   let lyricsRequestId = 0;
   let lastSyncProgressMs = null;
 
+  // Syllables joined into whole words (isPartOfWord chains), timed first start to last end.
+  function mergeSyllables(words) {
+    const out = [];
+    let joinNext = false;
+    for (const w of words) {
+      const prev = out[out.length - 1];
+      if (joinNext && prev) {
+        prev.text += w.text;
+        prev.endTimeMs = Math.max(prev.endTimeMs ?? 0, w.endTimeMs ?? w.startTimeMs);
+      } else {
+        out.push({ text: w.text, startTimeMs: w.startTimeMs, endTimeMs: w.endTimeMs });
+      }
+      joinNext = Boolean(w.isPartOfWord);
+      out[out.length - 1].isPartOfWord = false;
+    }
+    return out;
+  }
+
+  // The words actually shown: merged per whole word when that setting is on (cached per line part).
+  const shownWords = (part) =>
+    (S("mergeSyllables") ? (part._merged ??= mergeSyllables(part.words || [])) : part.words) || [];
+
   // A line's lead words plus its background-vocal words (if any).
   const allWords = (line) =>
-    line.bg?.words?.length ? [...(line.words || []), ...line.bg.words] : line.words || [];
+    line.bg?.words?.length ? [...shownWords(line), ...shownWords(line.bg)] : shownWords(line);
 
   // Background-vocal rows rendered for the current lyrics: { el, startTimeMs, endTimeMs, open }.
   let bgRows = [];
@@ -282,15 +334,15 @@
     if (!isTrackPlaying()) {
       lastSpotifyProgress = raw;
       lastSpotifyPerfTime = now;
-      return raw + getTimingOffsetMs();
+      return raw + getTimingOffsetMs() + songOffsetMs;
     }
     const estimated = lastSpotifyProgress + (now - lastSpotifyPerfTime);
     if (Math.abs(raw - estimated) > S("resyncMs") || lastSpotifyPerfTime === 0) {
       lastSpotifyProgress = raw;
       lastSpotifyPerfTime = now;
-      return raw + getTimingOffsetMs();
+      return raw + getTimingOffsetMs() + songOffsetMs;
     }
-    return estimated + getTimingOffsetMs();
+    return estimated + getTimingOffsetMs() + songOffsetMs;
   }
 
   // ============================================================================
@@ -329,6 +381,7 @@
     const render = { effect: "render" };
 
     return section("Settings", "", [
+      section("Quick settings", "Timing, beat, source and the other settings you change most.", [], { custom: "quick" }),
       section("Appearance", "How lyrics, background and panels look.", [
         section("Lyrics", "Text and line styling.", [
           section("Text", "Font and spacing of every lyric line.", [
@@ -400,6 +453,10 @@
             ]),
           ]),
           section("Words", "Word-by-word (syllable) lyrics.", [
+            toggle("mergeSyllables", "Merge syllables into whole words", false, {
+              desc: "Each word fills and lifts as one piece instead of syllable by syllable. Held-word effects use the whole word's length.",
+              ...render,
+            }),
             range("wordLift", "Lift while sung", 3.69, 0, 12, 0.01, { fmt: fmtPx, ...render }),
             range("wordSettleMs", "Lift and settle time", 180, 20, 800, 10, { fmt: fmtMs, ...render }),
             range("singingScale", "Current word size", 1.03, 0.9, 1.3, 0.01, { fmt: fmtX, vars: cssVar("--ul-singing-scale") }),
@@ -524,7 +581,7 @@
           range("panelGap", "Gap between panel and lyrics", 48, 0, 160, 4, { fmt: fmtPx, vars: cssVar("--ul-main-gap", "px") }),
           range("lyricsHeight", "Lyrics area height", 78, 40, 100, 1, { fmt: (v) => `${v}% of window`, vars: cssVar("--ul-lyrics-h", "vh") }),
           section("Track panel", "Cover, title and controls on the left.", [
-            toggle("showPanel", "Show track panel", true, hide("ul-hide-panel")),
+            toggle("showPanel", "Show track panel", true, { ...hide("ul-hide-panel"), onChange: () => placePanelActions() }),
             range("panelWidth", "Panel width", 380, 260, 640, 10, { fmt: fmtPx, vars: cssVar("--ul-panel-w", "px") }),
             section("Cover", "Album cover.", [
               toggle("showCover", "Show cover", true, hide("ul-hide-cover")),
@@ -626,10 +683,23 @@
         ]),
       ]),
       section("Lyrics sources", "Where lyrics come from.", [
+        section("AI sync", "Word timing made by AI, for songs that have none.", [
+          toggle("aiSync", "AI sync", false, { desc: "Only for songs where no source has word timing. Asks lrc.red to time the words." }),
+        ]),
         section("Providers", "Turned-off sources are skipped. Better sync always wins.", [
           toggle("src_unison", "Unison (community)", true, { effect: "reload" }),
-          toggle("src_csharp", "Local server (QQ / Tencent and more)", true, { effect: "reload" }),
           toggle("src_spicy", "Spicy Lyrics", true, { effect: "reload" }),
+          toggle("src_lrcred", "lrc.red (Apple Music catalogue)", true, { effect: "reload", desc: "Matches the exact recording, so remixes and live versions don't get mixed up." }),
+          toggle("src_apple", "Apple Music", true, { effect: "reload", desc: "Through the community LyricsPlus server. No Apple account needed." }),
+          toggle("src_qq", "QQ Music (word sync)", true, { effect: "reload" }),
+          toggle("src_kugou", "KuGou (word sync)", true, { effect: "reload" }),
+          toggle("src_kuwo", "Kuwo", true, { effect: "reload" }),
+          toggle("src_blttml", "Better Lyrics TTML", true, { effect: "reload" }),
+          toggle("src_blqq", "Better Lyrics QQ", true, { effect: "reload" }),
+          toggle("src_blkugou", "Better Lyrics KuGou", true, { effect: "reload" }),
+          toggle("src_amlllrclib", "AMLL LRCLIB mirror", true, { effect: "reload" }),
+          toggle("src_lrccx", "lrc.cx", true, { effect: "reload" }),
+          toggle("src_csharp", "Local server (only if you run it)", false, { effect: "reload", desc: "Every source it used is now built in." }),
           toggle("src_lrclib", "LRCLIB", true, { effect: "reload" }),
           toggle("src_ovh", "lyrics.ovh (unsynced)", true, { effect: "reload" }),
           section("Choosing", "Which result is shown.", [
@@ -764,6 +834,15 @@
 
   function applyAllSettings() {
     Object.values(SETTING_DEFS).forEach(applySetting);
+    placePanelActions();
+  }
+
+  // Settings and Refresh live in the track panel; with the panel hidden they go to the top bar.
+  function placePanelActions() {
+    const actions = overlayEl?.querySelector(".ul-panel-actions");
+    if (!actions) return;
+    if (S("showPanel")) overlayEl.querySelector(".ul-track-panel").appendChild(actions);
+    else overlayEl.querySelector(".ul-actions").prepend(actions);
   }
 
   const pendingSettingEffects = new Set();
@@ -976,8 +1055,113 @@
     return page;
   }
 
+  // Settings worth reaching in one click: [id, where it lives in the full menu, clearer label out of context].
+  const QUICK_SETTINGS = [
+    ["timingOffset", "Sync"],
+    ["beatSensitivity", "Beat pulse", "Beat sensitivity"],
+    ["dotsPulseMax", "Beat pulse", "Beat pulse size"],
+    ["beatBg", "Background", "Background reacts to the beat"],
+    ["beatBgStrength", "Background", "Background beat strength"],
+    ["fontSize", "Text"],
+    ["bgVocals", "Background vocals"],
+    ["mergeSyllables", "Words"],
+    ["aiSync", "Lyrics sources"],
+    ["autoScroll", "Scrolling"],
+    ["reduceMotion", "Performance"],
+  ];
+
+  // Quick settings › "Sync this song with AI": works any time, even over word sync.
+  function buildAiRow() {
+    const row = settingsEl("div", "ul-set-row");
+    const label = settingsEl("div", "ul-set-label", "Sync this song with AI");
+    const idle = "Times every word of this song, even if it already has word sync.";
+    const desc = settingsEl("div", "ul-set-desc", idle);
+    desc.setAttribute("role", "status");
+    label.appendChild(desc);
+    const ctl = settingsEl("div", "ul-set-ctl");
+    const go = settingsEl("button", "ul-btn", "Sync");
+    let working = false;
+    let message = "";
+    go.addEventListener("click", async () => {
+      go.disabled = working = true;
+      desc.textContent = "Timing the words. This can take up to a minute...";
+      message = await startManualAiSync();
+      go.disabled = working = false;
+      await showStatus();
+    });
+    ctl.appendChild(go);
+    if (aiManualUris().includes(currentTrackUri) || (sourceResults.get(currentTrackUri) || []).some((l) => l.provider === AI_PROVIDER)) {
+      const remove = settingsEl("button", "ul-btn", "Remove");
+      remove.setAttribute("aria-label", "Remove AI sync from this song");
+      remove.addEventListener("click", async () => {
+        remove.disabled = true;
+        await removeAiSync();
+        remove.remove();
+      });
+      ctl.appendChild(remove);
+    }
+    row.append(label, ctl);
+
+    // Progress of the optional local helper; without it only the button's own message shows.
+    async function showStatus() {
+      const st = await aiCall("/status");
+      if (working) return;
+      const here = st?.uri === currentTrackUri;
+      const busy = here && ["waiting", "recording", "aligning"].includes(st.state);
+      go.disabled = busy;
+      desc.textContent = busy && st.state === "aligning" ? "Timing the words..."
+        : busy ? "Listening. Let the song play to the end without pausing or skipping."
+        : here && st.state === "failed" ? st.error
+        : here && st.state === "done" ? "Done. The AI timing shows the next time this song plays."
+        : message || idle;
+    }
+    showStatus();
+    const timer = setInterval(() => (row.isConnected ? showStatus() : clearInterval(timer)), 3000);
+    return row;
+  }
+
+  function buildQuickPage() {
+    const page = settingsEl("div", "ul-set-page");
+    const rows = settingsEl("div", "ul-set-group");
+    QUICK_SETTINGS.forEach(([id, crumb, label]) => {
+      const def = SETTING_DEFS[id];
+      rows.appendChild(buildSettingControl(label ? { ...def, label } : def, crumb));
+    });
+
+    // Source: every source that found lyrics for this song; picking one shows it now.
+    const sourceGroup = settingsEl("div", "ul-set-group");
+    const row = settingsEl("div", "ul-set-row");
+    const label = settingsEl("div", "ul-set-label", "Source");
+    const found = sourceResults.get(currentTrackUri) || [];
+    label.appendChild(settingsEl("div", "ul-set-desc", found.length
+      ? "Sources that found this song. Resets to the best one on the next song."
+      : "No lyrics loaded for this song yet."));
+    const ctl = settingsEl("div", "ul-set-ctl");
+    if (found.length) {
+      const sel = settingsEl("select", "ul-set-select");
+      sel.setAttribute("aria-label", "Source");
+      const syncLabel = { syllable: "word sync", line: "line sync", static: "not synced" };
+      found.forEach((l, i) => sel.appendChild(new Option(`${l.provider || "Lyrics"}, ${syncLabel[l.type] || l.type}`, String(i))));
+      sel.value = String(Math.max(0, found.indexOf(currentLyrics)));
+      sel.addEventListener("change", () => pickLyricsSource(found[Number(sel.value)]));
+      ctl.appendChild(sel);
+    }
+    row.append(label, ctl);
+    sourceGroup.appendChild(row);
+
+    sourceGroup.appendChild(buildAiRow());
+
+    const actions = settingsEl("div", "ul-set-actions");
+    const all = settingsEl("button", "ul-btn", "All settings");
+    all.addEventListener("click", settingsBack);
+    actions.appendChild(all);
+    page.append(sourceGroup, rows, actions);
+    return page;
+  }
+
   function buildSettingsPage(node) {
     if (node.custom === "backup") return buildBackupPage();
+    if (node.custom === "quick") return buildQuickPage();
     const page = settingsEl("div", "ul-set-page");
     if (node.desc) page.appendChild(settingsEl("p", "ul-set-intro", node.desc));
     // Consecutive rows of the same kind (settings or sub-sections) share one inset group.
@@ -1310,6 +1494,41 @@
         display: flex;
         align-items: center;
         gap: 10px;
+      }
+
+      /* Settings + Refresh under the sliders; moved to the top bar when the panel is hidden. */
+      .ul-panel-actions {
+        display: flex;
+        gap: 10px;
+        width: 100%;
+        max-width: var(--ul-cover-size, 340px);
+      }
+      .ul-track-panel .ul-panel-actions .ul-btn {
+        flex: 1;
+        justify-content: center;
+      }
+
+      .ul-song-edit {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: 100%;
+        max-width: var(--ul-cover-size, 340px);
+      }
+      .ul-song-edit[hidden] {
+        display: none;
+      }
+      .ul-song-edit input[type="text"] {
+        box-sizing: border-box;
+        width: 100%;
+        background: var(--ul-well);
+        box-shadow: var(--ul-well-shadow);
+        border: none;
+        border-radius: 14px;
+        padding: 9px 14px;
+        font: inherit;
+        font-size: 13px;
+        color: var(--ul-ink);
       }
 
       .ul-timing-wrap {
@@ -2251,8 +2470,6 @@
           <span class="ul-badge" id="ul-sync-badge" data-state="idle">Ready</span>
         </div>
         <div class="ul-actions">
-          <button class="ul-btn" id="ul-open-settings"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.8M8 12.7v1.8M14.5 8h-1.8M3.3 8H1.5M12.6 3.4l-1.3 1.3M4.7 11.3l-1.3 1.3M12.6 12.6l-1.3-1.3M4.7 4.7 3.4 3.4" stroke-linecap="round"/></svg>Settings</button>
-          <button class="ul-btn" id="ul-refresh-lyrics"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3.2h-3.2"/></svg>Refresh</button>
           <button class="ul-btn ul-icon-only" id="ul-close-overlay" title="Close (Esc)" aria-label="Close lyrics"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
         </div>
       </div>
@@ -2278,6 +2495,29 @@
             <input type="range" id="ul-beat-slider" min="0" max="100" step="5" />
             <span id="ul-beat-val">60%</span>
           </label>
+          <div class="ul-panel-actions">
+            <button class="ul-btn" id="ul-open-settings"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.8M8 12.7v1.8M14.5 8h-1.8M3.3 8H1.5M12.6 3.4l-1.3 1.3M4.7 11.3l-1.3 1.3M12.6 12.6l-1.3-1.3M4.7 4.7 3.4 3.4" stroke-linecap="round"/></svg>Settings</button>
+            <button class="ul-btn" id="ul-edit-song" title="Search with another title or artist, and set this song's sync"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>Edit song</button>
+            <button class="ul-btn" id="ul-refresh-lyrics"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3.2h-3.2"/></svg>Refresh</button>
+          </div>
+          <div class="ul-song-edit" id="ul-song-edit" hidden>
+            <input type="text" id="ul-edit-title" placeholder="Title" aria-label="Title" spellcheck="false" />
+            <input type="text" id="ul-edit-artist" placeholder="Artist" aria-label="Artist" spellcheck="false" />
+            <label class="ul-timing-wrap" title="This song only, on top of the Sync slider. Positive = earlier">
+              <span>Song</span>
+              <input type="range" id="ul-song-slider" min="-3000" max="3000" step="50" />
+              <span id="ul-song-val">+0ms</span>
+            </label>
+            <div class="ul-panel-actions">
+              <button class="ul-btn" id="ul-edit-ttml" title="Use your own timed lyrics (.ttml) for this song">Add TTML</button>
+              <button class="ul-btn" id="ul-edit-ttml-remove" hidden>Remove TTML</button>
+              <input type="file" id="ul-edit-ttml-file" accept=".ttml,.xml,application/ttml+xml" hidden />
+            </div>
+            <div class="ul-panel-actions">
+              <button class="ul-btn" id="ul-edit-save">Search</button>
+              <button class="ul-btn" id="ul-edit-reset">Reset song</button>
+            </div>
+          </div>
         </div>
         <div class="ul-lyrics-scroll" id="ul-lyrics-scroll"></div>
       </div>
@@ -2300,6 +2540,89 @@
       loadCurrentTrackLyrics();
     });
     overlayEl.querySelector("#ul-open-settings").addEventListener("click", openSettingsModal);
+
+    // Edit song: the title and artist the sources search for, and this song's own sync, saved per song.
+    const songEditEl = overlayEl.querySelector("#ul-song-edit");
+    const editTitle = overlayEl.querySelector("#ul-edit-title");
+    const editArtist = overlayEl.querySelector("#ul-edit-artist");
+    const songSlider = overlayEl.querySelector("#ul-song-slider");
+    const songVal = overlayEl.querySelector("#ul-song-val");
+    const ttmlFile = overlayEl.querySelector("#ul-edit-ttml-file");
+    const ttmlRemove = overlayEl.querySelector("#ul-edit-ttml-remove");
+    const showSongOffset = (v) => {
+      songVal.textContent = `${v >= 0 ? "+" : ""}${v}ms`;
+      paintRange(songSlider);
+    };
+    fillSongEdit = () => {
+      const t = getTrackInfo();
+      const fix = getTrackOverride(t?.uri);
+      editTitle.value = fix.title || "";
+      editArtist.value = fix.artist || "";
+      editTitle.placeholder = t?.origTitle || "Title";
+      editArtist.placeholder = t?.origArtists || "Artist";
+      songSlider.value = String(fix.offsetMs || 0);
+      showSongOffset(fix.offsetMs || 0);
+      ttmlRemove.hidden = !t || localStorage.getItem(TRACK_TTML_PREFIX + t.uri) === null;
+    };
+    const searchAgain = () => {
+      lyricsCache.delete(currentTrackUri);
+      sourceResults.delete(currentTrackUri);
+      currentTrackUri = null;
+      loadCurrentTrackLyrics();
+    };
+    overlayEl.querySelector("#ul-edit-song").addEventListener("click", () => {
+      songEditEl.hidden = !songEditEl.hidden;
+      if (!songEditEl.hidden) fillSongEdit();
+    });
+    songSlider.addEventListener("input", () => {
+      songOffsetMs = Number(songSlider.value);
+      setTrackOverride(currentTrackUri, { offsetMs: songOffsetMs });
+      showSongOffset(songOffsetMs);
+      resetWordAnimations(); // reschedule with the new offset
+    });
+    const saveSongEdit = () => {
+      setTrackOverride(getTrackInfo()?.uri, { title: editTitle.value.trim(), artist: editArtist.value.trim() });
+      searchAgain();
+    };
+    overlayEl.querySelector("#ul-edit-save").addEventListener("click", saveSongEdit);
+    for (const input of [editTitle, editArtist])
+      input.addEventListener("keydown", (e) => e.key === "Enter" && saveSongEdit());
+    const ttmlBtn = overlayEl.querySelector("#ul-edit-ttml");
+    const ttmlProblem = (msg) => { // on the button: UBAR has no notification toasts
+      ttmlBtn.textContent = msg;
+      setTimeout(() => (ttmlBtn.textContent = "Add TTML"), 3000);
+    };
+    ttmlBtn.addEventListener("click", () => ttmlFile.click());
+    ttmlFile.addEventListener("change", async () => {
+      const uri = getTrackInfo()?.uri;
+      const text = await ttmlFile.files[0]?.text();
+      ttmlFile.value = ""; // the same file can be picked again
+      if (!uri || !text) return;
+      if (!parseTtml(text, "richsync")?.lines?.length) {
+        ttmlProblem("No timed lyrics in that file");
+        return;
+      }
+      try {
+        localStorage.setItem(TRACK_TTML_PREFIX + uri, text);
+      } catch (_) {
+        ttmlProblem("Storage full: file not saved");
+        return;
+      }
+      fillSongEdit();
+      searchAgain();
+    });
+    ttmlRemove.addEventListener("click", () => {
+      localStorage.removeItem(TRACK_TTML_PREFIX + getTrackInfo()?.uri);
+      fillSongEdit();
+      searchAgain();
+    });
+    overlayEl.querySelector("#ul-edit-reset").addEventListener("click", () => {
+      localStorage.removeItem(TRACK_TTML_PREFIX + getTrackInfo()?.uri);
+      setTrackOverride(getTrackInfo()?.uri, { title: "", artist: "", offsetMs: 0 });
+      songOffsetMs = 0;
+      fillSongEdit();
+      searchAgain();
+    });
 
     overlayEl.querySelector("#ul-prev-btn").addEventListener("click", () => Spicetify.Player.back());
     overlayEl.querySelector("#ul-next-btn").addEventListener("click", () => Spicetify.Player.next());
@@ -2463,7 +2786,7 @@
   }
 
   function openSettingsModal() {
-    settingsStack = [SETTINGS_TREE];
+    settingsStack = [SETTINGS_TREE, SETTINGS_TREE.children[0]]; // opens on Quick settings; Back = full menu
     settingsSearchEl.value = "";
     showSettingsPage(0);
     modalEl.classList.add("open");
@@ -2478,15 +2801,18 @@
     const item = data.item;
     const uri = item.uri || "";
     const id = uri.split(":").pop();
-    const title = item.name || "Unknown Title";
-    const artists = (item.artists || []).map((a) => a.name).join(", ");
+    const origTitle = item.name || "Unknown Title";
+    const origArtists = (item.artists || []).map((a) => a.name).join(", ");
+    const fix = getTrackOverride(uri);
+    const title = fix.title || origTitle;
+    const artists = fix.artist || origArtists;
     const album = item.album?.name || "";
     const durationSec = item.duration?.milliseconds
       ? Math.round(item.duration.milliseconds / 1000)
       : null;
     const images = item.album?.images || [];
     const cover = images[0]?.url || item.metadata?.image_xlarge_url || "";
-    return { uri, id, title, artists, album, durationSec, cover };
+    return { uri, id, title, artists, album, durationSec, cover, origTitle, origArtists };
   }
   
   function getQueuedTrackInfo(queueEntry) {
@@ -2838,12 +3164,22 @@ function parseTtmlTime(value) {
     if (!track.id) return null;
 
     const baseUrl = "https://unison.betterlyrics.org/lyrics";
-    const lookups = [new URLSearchParams({ spotify: track.id })];
-    // Metadata lookup also works if Unison's Spotify-ID resolver is unavailable.
-    const metadata = new URLSearchParams({ song: track.title, artist: track.artists });
-    if (track.album) metadata.set("album", track.album);
-    if (track.durationSec) metadata.set("duration", String(track.durationSec));
-    lookups.push(metadata);
+    const lookups = [];
+    // Only Spotify tracks have an id Unison can resolve (UBAR's ids are local hashes).
+    if (track.uri?.startsWith("spotify:")) lookups.push(new URLSearchParams({ spotify: track.id }));
+    // Metadata lookup also works if Unison's Spotify-ID resolver is unavailable. It needs an artist.
+    if (track.artists) {
+      const metadata = new URLSearchParams({ song: track.title, artist: track.artists });
+      if (track.album) metadata.set("album", track.album);
+      if (track.durationSec) metadata.set("duration", String(track.durationSec));
+      lookups.push(metadata);
+      // Unison matches only within ~2 s of its length: retry without it (edits, music videos, YouTube).
+      if (track.durationSec) {
+        const loose = new URLSearchParams(metadata);
+        loose.delete("duration");
+        lookups.push(loose);
+      }
+    }
 
     let data = null;
     for (const params of lookups) {
@@ -2890,18 +3226,11 @@ function parseTtmlTime(value) {
     const apiKey = getApiKey();
     if (!apiKey) return null;
 
-    const baseUrl = getApiBaseUrl();
-    const url = `${baseUrl}/lyrics/${encodeURIComponent(track.id)}`;
-
-    const response = await fetch(url, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-      },
+    // Straight to Spicy Lyrics; the local server never had a /v1/lyrics route.
+    const data = await directJson(`https://api.spicylyrics.org/v1/lyrics/${encodeURIComponent(track.id)}`, {
+      Authorization: `Bearer ${apiKey}`,
     });
-
-    if (!response.ok) return null;
-    const data = await response.json();
+    if (!data) return null;
     const normalized = normalizeLyricsResponse(data);
     if (!normalized) return null;
     return { ...normalized, provider: "SPICY LYRICS" };
@@ -2977,8 +3306,11 @@ function parseTtmlTime(value) {
     const data = await res.json();
     if (!Array.isArray(data?.words) || data.words.length === 0) return null;
 
-    const provider = (data.provider || data.source || "UBAR").toUpperCase();
+    return karaokeToLyrics(data, (data.provider || data.source || "UBAR").toUpperCase());
+  }
 
+  // Server-style KaraokeWord list -> { type, lines }. Times in seconds; words grouped by lineIndex.
+  function karaokeToLyrics(data, provider) {
     if (data.isUnsynchronized) {
       return {
         type: "static",
@@ -3003,14 +3335,31 @@ function parseTtmlTime(value) {
           singer: w.singer || 0,
         });
       }
+      // QQ/KuGou carry spaces inside the syllable text (" " tokens or "word "), not as
+      // isPartOfWord. Turn that into trimmed syllables + isPartOfWord so the renderer spaces them.
+      const spaceSyllables = (list) => {
+        if (!list.some((w) => /\s/.test(w.text))) return list;
+        const out = [];
+        for (const w of list) {
+          if (/^\s/.test(w.text) && out.length) out[out.length - 1].isPartOfWord = false;
+          if (!w.text.trim()) continue;
+          out.push({ ...w, text: w.text.trim(), isPartOfWord: !/\s$/.test(w.text) });
+        }
+        if (out.length) out[out.length - 1].isPartOfWord = false;
+        return out;
+      };
       const lines = [];
-      for (const { words, bgWords } of byLine.values()) {
-        if (!words.length) words.push(...bgWords.splice(0)); // backing-only line
+      for (const group of byLine.values()) {
+        if (!group.words.length) group.words.push(...group.bgWords.splice(0)); // backing-only line
+        const text = group.words.map((x) => x.text).join("").trim();
+        const words = spaceSyllables(group.words);
+        const bgWords = spaceSyllables(group.bgWords);
+        if (!words.length) continue;
         lines.push({
           startTimeMs: words[0].startTimeMs,
           endTimeMs: words[words.length - 1].endTimeMs,
           words,
-          text: words.map((x) => x.text).join(""),
+          text,
           singer: words[0].singer,
           bg: bgWords.length
             ? {
@@ -3125,22 +3474,704 @@ function parseTtmlTime(value) {
   }
   // ---- Chinese line removal (end) ----
 
+  // ---- direct sources (begin) ----
+  // The lookups the local C# LyricsServer used to do, run inside the extension.
+  // Most of these sites send no CORS header, so a plain fetch is blocked; then the
+  // request goes through Spicetify.CosmosAsync (Spotify's own network layer, no CORS).
+  async function directText(url, headers) {
+    try {
+      const res = await fetch(url, { headers }); // browsers drop forbidden ones like Referer
+      return res.ok ? await res.text() : null;
+    } catch (_) {
+      if (!Spicetify?.CosmosAsync?.get) return null;
+      const body = await Spicetify.CosmosAsync.get(url, undefined, headers);
+      return typeof body === "string" ? body : JSON.stringify(body);
+    }
+  }
+  async function directJson(url, headers) {
+    const text = await directText(url, headers);
+    try {
+      return text ? JSON.parse(text) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  const enc = encodeURIComponent;
+  const normKey = (s) => String(s || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const sameText = (a, b) => {
+    a = normKey(a);
+    b = normKey(b);
+    return !!a && !!b && (a === b || a.includes(b) || b.includes(a));
+  };
+  const base64Bytes = (s) => Uint8Array.from(atob(s.replace(/\s+/g, "")), (c) => c.charCodeAt(0));
+  const utf8 = (bytes) => new TextDecoder().decode(bytes);
+
+  // zlib inflate. QQ pads the stream to 8 bytes; the padding makes the decoder throw at
+  // the very end, so keep whatever was inflated before that.
+  async function inflateText(bytes) {
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
+    const parts = [];
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value);
+      }
+    } catch (_) {
+      if (!parts.length) return null;
+    }
+    return utf8(new Uint8Array(await new Blob(parts).arrayBuffer()));
+  }
+
+  const lrcLyrics = (text, provider) => {
+    const lines = parseLrc(text);
+    return lines.length ? { type: "line", lines, provider } : null;
+  };
+  const plainLyrics = (text, provider) => {
+    const lines = String(text || "").split(/\r?\n/).map((t) => t.trim()).filter(Boolean).map((text) => ({ startTimeMs: null, text }));
+    return lines.length ? { type: "static", lines, provider } : null;
+  };
+  const lrclibItemLyrics = (item, provider) =>
+    lrcLyrics(item?.syncedLyrics || item?.synced_lyrics || "", provider) ||
+    plainLyrics(item?.plainLyrics || item?.plain_lyrics || "", provider);
+
+  // First lyrics-looking string in a JSON reply (lyrics / lyric / lrc / content / text / data / result).
+  function extractLyricsText(v) {
+    if (typeof v === "string") return v;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return "";
+    const get = (name) => v[Object.keys(v).find((k) => k.toLowerCase() === name)];
+    for (const name of ["lyrics", "lyric", "lrc", "content", "text", "data"]) {
+      const x = get(name);
+      if (typeof x === "string") return x;
+      const nested = extractLyricsText(x);
+      if (nested.trim()) return nested;
+    }
+    return extractLyricsText(get("result"));
+  }
+
+  // "Pure music, please enjoy" style stand-ins for instrumentals.
+  const NO_WORDS_RE = /纯音乐|純音樂|请欣赏|請欣賞|没有填词|沒有填詞|无歌词|暫無歌詞|暂无歌词|^\W*instrumental\W*$|^\W*no lyrics\W*$/i;
+  function rejectPlaceholder(lyrics, track) {
+    if (!lyrics?.lines?.length) return null;
+    const textOf = (l) => (l.text ?? (l.words || []).map((w) => w.text).join("")).trim();
+    const lines = lyrics.lines.map(textOf).filter((t) => t && !isCreditLine(t, track) && !/^~+\s*end\s*~+$/i.test(t));
+    return lines.length >= 1 && lines.length <= 3 && NO_WORDS_RE.test(lines.join(" ")) ? null : lyrics;
+  }
+
+  // ---- AMLL LRCLIB mirror, lrc.cx, Better Lyrics ----
+  // (The server's AMLL /lyrics/search route answers 400 to every query, so it is left out.)
+  async function fetchAmllLrclib(track) {
+    let url = `https://api.amll.dev/v1/lrclib/search?track_name=${enc(track.title)}&artist_name=${enc(track.artists)}`;
+    if (track.durationSec) url += `&duration=${track.durationSec}`;
+    const root = await directJson(url);
+    for (const item of Array.isArray(root) ? root : [root]) {
+      const lyrics = lrclibItemLyrics(item, "AMLL LRCLIB");
+      if (lyrics) return rejectPlaceholder(lyrics, track);
+    }
+    return null;
+  }
+
+  async function fetchLrcCx(track) {
+    // The server's /api/v1/lyrics/advance route now 404s; /lyrics returns plain LRC text.
+    const text = await directText(`https://api.lrc.cx/lyrics?title=${enc(track.title)}&artist=${enc(track.artists)}`);
+    return rejectPlaceholder(lrcLyrics(text, "LRC.CX"), track);
+  }
+
+  // The recording's ISRC from Spotify's own metadata, or null.
+  async function trackIsrc(track) {
+    if (!track.uri?.startsWith("spotify:track:")) return null;
+    try {
+      const hex = Spicetify.URI.idToHex(track.id);
+      const meta = await Spicetify.CosmosAsync.get(`https://spclient.wg.spotify.com/metadata/4/track/${hex}?market=from_token`);
+      return meta?.external_id?.find((x) => x.type === "isrc")?.id || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // lrc.red files Apple-style TTML under each recording's ISRC. It asks browser scripts to name themselves.
+  const LRC_RED_HEADERS = { "X-Client-ID": "UpgradedLyrics/1.0 (+https://github.com/Upgraded-592/Upgraded-Lyrics)" };
+
+  // song.json holds the TTML ("source") and says whether lrc.red's AI timed it ("byModel").
+  function lrcRedLyrics(song, track, aiAllowed) {
+    const parsed = parseTtml(song?.source, "richsync");
+    if (!parsed) return null;
+    const ai = Boolean(song.byModel);
+    return rejectPlaceholder(parsed.lines.some((l) => l.startTimeMs > 0) && (!ai || aiAllowed)
+      ? { ...parsed, ai, provider: ai ? "LRC.RED AI" : "LRC.RED" }
+      : plainLyrics(parsed.lines.map((l) => l.text).join("\n"), "LRC.RED"), track);
+  }
+
+  // The recording's own ISRC, unless the user corrected its name: then it is found by name only.
+  function lrcRedOwnIsrc(track) {
+    const fix = getTrackOverride(track.uri);
+    return fix.title || fix.artist ? null : trackIsrc(track);
+  }
+
+  // Same song under another ISRC (single, album, reissue): same title, artist and length.
+  async function lrcRedMatch(track) {
+    const plainTitle = (t) => normKey(String(t || "").replace(/\s*[([](?:feat|ft|with|from)\b[^)\]]*[)\]]/gi, ""));
+    const title = track.title.replace(/\s*[([](?:feat|ft|with|from)\b[^)\]]*[)\]]/gi, "");
+    const root = await directJson(`https://lrc.red/api/v1?track=${enc(title)}&artist=${enc(track.artists.split(",")[0])}`, LRC_RED_HEADERS);
+    const timing = { word: 2, line: 1 };
+    const [match] = (root?.results || [])
+      .filter((r) => r.isrc && track.durationSec && Math.abs(r.duration - track.durationSec) <= 3 &&
+        plainTitle(r.track_name) === plainTitle(title) &&
+        track.artists.split(",").some((a) => sameText(a, r.artist_name)))
+      .sort((a, b) => (timing[b.timing_type] || 0) - (timing[a.timing_type] || 0) ||
+        Math.abs(a.duration - track.durationSec) - Math.abs(b.duration - track.durationSec));
+    return match?.isrc || null;
+  }
+
+  async function fetchLrcRed(track) {
+    const load = async (isrc) =>
+      lrcRedLyrics(await directJson(`https://lrc.red/s/${enc(isrc)}.song.json`, LRC_RED_HEADERS), track, aiWanted(track.uri));
+    const isrc = await lrcRedOwnIsrc(track);
+    const exact = isrc && await load(isrc);
+    if (exact && exact.type !== "static") return exact;
+    const other = await lrcRedMatch(track);
+    if (!other || other === isrc) return exact;
+    return (await load(other)) || exact;
+  }
+
+  // Apple Music's own lyrics through the community LyricsPlus server (no Apple login needed).
+  async function fetchAppleMusic(track) {
+    const root = await directJson(`https://lyricsplus.binimum.org/v1/ttml/get?title=${enc(track.title)}&artist=${enc(track.artists)}&source=apple`);
+    const parsed = parseTtml(root?.ttml, "richsync");
+    if (!parsed) return null;
+    // Apple marks unsynced lyrics by setting every time to 0.
+    if (!parsed.lines.some((l) => l.startTimeMs > 0)) {
+      return rejectPlaceholder(plainLyrics(parsed.lines.map((l) => l.text).join("\n"), "APPLE MUSIC"), track);
+    }
+    // The server matches on names only, so a remix or live cut can come back: compare lengths.
+    const lengthMs = parseTtmlTime(/<body[^>]*\sdur="([^"]+)"/.exec(root.ttml)?.[1]);
+    if (lengthMs && track.durationSec && Math.abs(lengthMs / 1000 - track.durationSec) > 10) return null;
+    return rejectPlaceholder({ ...parsed, provider: "APPLE MUSIC" }, track);
+  }
+
+  async function fetchBetterLyricsTtml(track) {
+    // Title + artist only: extra album/duration params make it an uncached query, which needs an API key.
+    const text = await directText(`https://api.betterlyrics.org/ttml/getLyrics?s=${enc(track.title)}&a=${enc(track.artists)}`);
+    if (!text?.trim()) return null;
+    // The reply is TTML, sometimes wrapped in JSON.
+    let ttml = text;
+    if (/^\s*[{[]/.test(text)) {
+      try {
+        ttml = extractLyricsText(JSON.parse(text));
+      } catch (_) {}
+    }
+    const parsed = parseTtml(ttml, "richsync");
+    const lyrics = parsed?.lines?.length ? { ...parsed, provider: "BETTER LYRICS" } : lrcLyrics(ttml, "BETTER LYRICS");
+    return rejectPlaceholder(lyrics, track);
+  }
+
+  async function fetchBetterLyricsKugou(track) {
+    const root = await directJson(`https://api.betterlyrics.org/kugou/getLyrics?s=${enc(track.title)}&a=${enc(track.artists)}`);
+    return rejectPlaceholder(lrcLyrics(extractLyricsText(root), "BETTER LYRICS KUGOU"), track);
+  }
+
+  async function fetchBetterLyricsQq(track) {
+    const root = await directJson(`https://api.betterlyrics.org/qq/getLyrics?s=${enc(track.title)}&a=${enc(track.artists)}`);
+    const text = extractLyricsText(root);
+    const words = parseQrcWords(text);
+    const lyrics = words.length
+      ? karaokeToLyrics({ words, isWordSynced: true }, "BETTER LYRICS QQ")
+      : lrcLyrics(text, "BETTER LYRICS QQ");
+    return rejectPlaceholder(lyrics, track);
+  }
+
+  // ---- QQ Music ----
+  const QQ_HEADERS = { Referer: "https://y.qq.com/" };
+  const qqCall = (payload) => directJson(`https://u.y.qq.com/cgi-bin/musicu.fcg?data=${enc(JSON.stringify(payload))}`, QQ_HEADERS);
+  const qqArtists = (song) => (song.singer || []).map((s) => s.name).join(" ");
+
+  async function qqSearch(query) {
+    const root = await qqCall({
+      req_1: { module: "music.search.SearchCgiService", method: "DoSearchForQQMusicDesktop", param: { num_per_page: 8, page_num: 1, query, search_type: 0 } },
+    });
+    const list = root?.req_1?.data?.body?.song?.list;
+    if (list?.length) return list;
+    // The main search is sometimes throttled; the suggestion box still answers.
+    const box = await directJson(`https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${enc(query)}&format=json`, QQ_HEADERS);
+    const mids = [...new Set((box?.data?.song?.itemlist || []).map((i) => i.mid).filter(Boolean))];
+    if (!mids.length) return [];
+    const details = await qqCall({
+      comm: { ct: "19", cv: "1859", uin: "0" },
+      req_1: { module: "music.trackInfo.UniformRuleCtrl", method: "CgiGetTrackInfo", param: { types: mids.map(() => 0), mids } },
+    });
+    return details?.req_1?.data?.tracks || [];
+  }
+
+  async function fetchQQ(track) {
+    for (const song of await qqSearch(`${track.artists} ${track.title}`)) {
+      if (!song.mid || normKey(song.name) !== normKey(track.title) || !sameText(qqArtists(song), track.artists)) continue;
+      const info = await qqCall({
+        comm: { ct: "19", cv: "1873", uin: "0" },
+        req: { module: "music.musichallSong.PlayLyricInfo", method: "GetPlayLyricInfo", param: { songMID: song.mid, qrc: 1, qrc_t: 0, trans: 1, roma: 1, crypt: 1 } },
+      });
+      const encrypted = info?.req?.data?.lyric || "";
+      if (encrypted) {
+        const qrc = encrypted.trimStart().startsWith("[") ? encrypted : await qrcDecrypt(encrypted);
+        const words = qrc ? parseQrcWords(qrc) : [];
+        if (words.length) return rejectPlaceholder(karaokeToLyrics({ words, isWordSynced: true }, "QQ MUSIC"), track);
+      }
+      const res = await directJson(`https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${enc(song.mid)}&format=json&nobase64=1`, QQ_HEADERS);
+      let lrc = res?.lyric || "";
+      if (lrc && !lrc.trimStart().startsWith("[")) {
+        try {
+          const decoded = utf8(base64Bytes(lrc));
+          if (decoded.includes("[")) lrc = decoded;
+        } catch (_) {}
+      }
+      const lyrics = lrcLyrics(lrc, "QQ MUSIC");
+      if (lyrics) return rejectPlaceholder(lyrics, track);
+    }
+    return null;
+  }
+
+  const htmlDecode = (s) =>
+    s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, e) => {
+      const named = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" }[e.toLowerCase()];
+      if (named) return named;
+      return String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
+    });
+
+  // QRC: [lineStart,lineDur]word(start,dur)word(start,dur)... in ms, optionally inside LyricContent="...".
+  function parseQrcWords(raw) {
+    if (!raw) return [];
+    const m = /LyricContent="([\s\S]*?)"\s*\/>/i.exec(raw);
+    const content = m ? htmlDecode(m[1]) : raw;
+    const words = [];
+    let offset = 0;
+    let lineIndex = 0;
+    for (const source of content.split("\n")) {
+      const row = source.trim();
+      const off = /^\[offset:(-?\d+)]/i.exec(row);
+      if (off) {
+        offset = Number(off[1]);
+        continue;
+      }
+      const line = /^\[(\d+),(\d+)](.*)$/.exec(row);
+      if (!line) continue;
+      for (const t of line[3].matchAll(/(.*?)\((\d+),(\d+)\)/g)) {
+        const text = htmlDecode(t[1]);
+        const start = Math.max(0, Number(t[2]) + offset);
+        const dur = Number(t[3]);
+        const prev = words[words.length - 1];
+        // Zero-length tokens carry the spaces/commas; keep their text on the previous syllable.
+        if (text && dur <= 0 && prev?.lineIndex === lineIndex) prev.text += text;
+        else if (text && dur > 0) words.push({ text, startTime: start / 1000, endTime: (start + dur) / 1000, lineIndex });
+      }
+      lineIndex++;
+    }
+    return words.sort((a, b) => a.startTime - b.startTime);
+  }
+
+  // QQ's QRC files use triple DES with modified S-boxes (not standard DES), then zlib.
+  const QRC_KEY = new TextEncoder().encode("!@#)(*$%123ZXC!@!@#)(NHL");
+  const QRC_SHIFTS = [1, 1, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1];
+  const QRC_KEYC = [56, 48, 40, 32, 24, 16, 8, 0, 57, 49, 41, 33, 25, 17, 9, 1, 58, 50, 42, 34, 26, 18, 10, 2, 59, 51, 43, 35];
+  const QRC_KEYD = [62, 54, 46, 38, 30, 22, 14, 6, 61, 53, 45, 37, 29, 21, 13, 5, 60, 52, 44, 36, 28, 20, 12, 4, 27, 19, 11, 3];
+  const QRC_KEYCOMP = [
+    13, 16, 10, 23, 0, 4, 2, 27, 14, 5, 20, 9, 22, 18, 11, 3, 25, 7, 15, 6, 26, 19, 12, 1,
+    40, 51, 30, 36, 46, 54, 29, 39, 50, 44, 32, 47, 43, 48, 38, 55, 33, 52, 45, 41, 49, 35, 28, 31,
+  ];
+  const QRC_IPL = [57, 49, 41, 33, 25, 17, 9, 1, 59, 51, 43, 35, 27, 19, 11, 3, 61, 53, 45, 37, 29, 21, 13, 5, 63, 55, 47, 39, 31, 23, 15, 7];
+  const QRC_IPR = [56, 48, 40, 32, 24, 16, 8, 0, 58, 50, 42, 34, 26, 18, 10, 2, 60, 52, 44, 36, 28, 20, 12, 4, 62, 54, 46, 38, 30, 22, 14, 6];
+  const QRC_PAIRS = [
+    [15, 0], [6, 1], [19, 2], [20, 3], [28, 4], [11, 5], [27, 6], [16, 7], [0, 8], [14, 9], [22, 10], [25, 11], [4, 12], [17, 13], [30, 14], [9, 15],
+    [1, 16], [7, 17], [23, 18], [13, 19], [31, 20], [26, 21], [2, 22], [8, 23], [18, 24], [12, 25], [29, 26], [5, 27], [21, 28], [10, 29], [3, 30], [24, 31],
+  ];
+  const QRC_INV = [3, 2, 1, 0, 7, 6, 5, 4];
+  const QRC_SBOX = [
+    [14,4,13,1,2,15,11,8,3,10,6,12,5,9,0,7,0,15,7,4,14,2,13,1,10,6,12,11,9,5,3,8,4,1,14,8,13,6,2,11,15,12,9,7,3,10,5,0,15,12,8,2,4,9,1,7,5,11,3,14,10,0,6,13],
+    [15,1,8,14,6,11,3,4,9,7,2,13,12,0,5,10,3,13,4,7,15,2,8,15,12,0,1,10,6,9,11,5,0,14,7,11,10,4,13,1,5,8,12,6,9,3,2,15,13,8,10,1,3,15,4,2,11,6,7,12,0,5,14,9],
+    [10,0,9,14,6,3,15,5,1,13,12,7,11,4,2,8,13,7,0,9,3,4,6,10,2,8,5,14,12,11,15,1,13,6,4,9,8,15,3,0,11,1,2,12,5,10,14,7,1,10,13,0,6,9,8,7,4,15,14,3,11,5,2,12],
+    [7,13,14,3,0,6,9,10,1,2,8,5,11,12,4,15,13,8,11,5,6,15,0,3,4,7,2,12,1,10,14,9,10,6,9,0,12,11,7,13,15,1,3,14,5,2,8,4,3,15,0,6,10,10,13,8,9,4,5,11,12,7,2,14],
+    [2,12,4,1,7,10,11,6,8,5,3,15,13,0,14,9,14,11,2,12,4,7,13,1,5,0,15,10,3,9,8,6,4,2,1,11,10,13,7,8,15,9,12,5,6,3,0,14,11,8,12,7,1,14,2,13,6,15,0,9,10,4,5,3],
+    [12,1,10,15,9,2,6,8,0,13,3,4,14,7,5,11,10,15,4,2,7,12,9,5,6,1,13,14,0,11,3,8,9,14,15,5,2,8,12,3,7,0,4,10,1,13,11,6,4,3,2,12,9,5,15,10,11,14,1,7,6,0,8,13],
+    [4,11,2,14,15,0,8,13,3,12,9,7,5,10,6,1,13,0,11,7,4,9,1,10,14,3,5,12,2,15,8,6,1,4,11,13,12,3,7,14,10,15,6,8,0,5,9,2,6,11,13,8,1,4,10,7,9,5,0,15,14,2,3,12],
+    [13,2,8,4,6,15,11,1,10,9,3,14,5,0,12,7,1,15,13,8,10,3,7,4,12,5,6,11,0,14,9,2,7,11,4,1,9,12,14,2,0,6,10,13,15,3,5,8,2,1,14,7,4,10,8,13,15,12,9,0,3,5,6,11],
+  ];
+  const bitNum = (b, bit, to) => ((b[((bit / 32) | 0) * 4 + 3 - (((bit % 32) / 8) | 0)] >> (7 - (bit % 8))) & 1) << to;
+  const bitR = (v, bit, to) => ((v >>> (31 - bit)) & 1) << to;
+  const bitL = (v, bit, to) => ((v << bit) & 0x80000000) >>> to;
+  const sboxBit = (v) => (v & 0x20) | ((v & 0x1f) >> 1) | ((v & 1) << 4);
+
+  function qrcSchedule(key, encrypt) {
+    const sched = Array.from({ length: 16 }, () => new Uint8Array(6));
+    let c = 0;
+    let d = 0;
+    for (let i = 0; i < 28; i++) {
+      c |= bitNum(key, QRC_KEYC[i], 31 - i);
+      d |= bitNum(key, QRC_KEYD[i], 31 - i);
+    }
+    for (let r = 0; r < 16; r++) {
+      const s = QRC_SHIFTS[r];
+      c = ((c << s) | (c >>> (28 - s))) & 0xfffffff0;
+      d = ((d << s) | (d >>> (28 - s))) & 0xfffffff0;
+      const t = encrypt ? r : 15 - r;
+      for (let j = 0; j < 24; j++) sched[t][j >> 3] |= bitR(c, QRC_KEYCOMP[j], 7 - (j & 7));
+      for (let j = 24; j < 48; j++) sched[t][j >> 3] |= bitR(d, QRC_KEYCOMP[j] - 27, 7 - (j & 7));
+    }
+    return sched;
+  }
+
+  function qrcF(st, k) {
+    const t1 = bitL(st, 31, 0) | ((st & 0xf0000000) >>> 1) | bitL(st, 4, 5) | bitL(st, 3, 6) | ((st & 0x0f000000) >>> 3) | bitL(st, 8, 11) |
+      bitL(st, 7, 12) | ((st & 0x00f00000) >>> 5) | bitL(st, 12, 17) | bitL(st, 11, 18) | ((st & 0x000f0000) >>> 7) | bitL(st, 16, 23);
+    const t2 = bitL(st, 15, 0) | ((st & 0x0000f000) << 15) | bitL(st, 20, 5) | bitL(st, 19, 6) | ((st & 0x00000f00) << 13) | bitL(st, 24, 11) |
+      bitL(st, 23, 12) | ((st & 0x000000f0) << 11) | bitL(st, 28, 17) | bitL(st, 27, 18) | ((st & 0x0000000f) << 9) | bitL(st, 0, 23);
+    const b = [(t1 >>> 24) ^ k[0], (t1 >>> 16) ^ k[1], (t1 >>> 8) ^ k[2], (t2 >>> 24) ^ k[3], (t2 >>> 16) ^ k[4], (t2 >>> 8) ^ k[5]].map((x) => x & 0xff);
+    const S = QRC_SBOX;
+    const boxed =
+      (S[0][sboxBit(b[0] >>> 2)] << 28) | (S[1][sboxBit(((b[0] & 3) << 4) | (b[1] >>> 4))] << 24) |
+      (S[2][sboxBit(((b[1] & 15) << 2) | (b[2] >>> 6))] << 20) | (S[3][sboxBit(b[2] & 63)] << 16) |
+      (S[4][sboxBit(b[3] >>> 2)] << 12) | (S[5][sboxBit(((b[3] & 3) << 4) | (b[4] >>> 4))] << 8) |
+      (S[6][sboxBit(((b[4] & 15) << 2) | (b[5] >>> 6))] << 4) | S[7][sboxBit(b[5] & 63)];
+    let out = 0;
+    for (const [from, to] of QRC_PAIRS) out |= bitL(boxed, from, to);
+    return out;
+  }
+
+  function qrcCrypt(input, key, encrypt) {
+    const keys = qrcSchedule(key, encrypt);
+    const out = new Uint8Array(input.length);
+    for (let o = 0; o < input.length; o += 8) {
+      const blk = input.subarray(o, o + 8);
+      let l = 0;
+      let r = 0;
+      for (let i = 0; i < 32; i++) {
+        l |= bitNum(blk, QRC_IPL[i], 31 - i);
+        r |= bitNum(blk, QRC_IPR[i], 31 - i);
+      }
+      for (let n = 0; n < 15; n++) {
+        const prev = r;
+        r = qrcF(r, keys[n]) ^ l;
+        l = prev;
+      }
+      l = qrcF(r, keys[15]) ^ l;
+      for (let k = 0; k < 8; k++) {
+        const base = 7 - k;
+        let v = 0;
+        for (let t = 0; t < 4; t++) {
+          v |= bitR(r, base + 8 * t, 7 - 2 * t);
+          v |= bitR(l, base + 8 * t, 6 - 2 * t);
+        }
+        out[o + QRC_INV[k]] = v;
+      }
+    }
+    return out;
+  }
+
+  async function qrcDecrypt(hex) {
+    const clean = hex.replace(/\s+/g, "");
+    if (!clean || clean.length % 16 || /[^0-9a-f]/i.test(clean)) return null;
+    let data = Uint8Array.from(clean.match(/../g), (h) => parseInt(h, 16));
+    data = qrcCrypt(data, QRC_KEY.subarray(16, 24), false);
+    data = qrcCrypt(data, QRC_KEY.subarray(8, 16), true);
+    data = qrcCrypt(data, QRC_KEY.subarray(0, 8), false);
+    return inflateText(data);
+  }
+
+  // ---- KuGou ----
+  const KRC_KEY = [0x40, 0x47, 0x61, 0x77, 0x5e, 0x32, 0x74, 0x47, 0x51, 0x36, 0x31, 0x2d, 0xce, 0xd2, 0x6e, 0x69];
+  async function krcDecode(encoded) {
+    const raw = base64Bytes(encoded);
+    if (raw.length <= 4) return null;
+    // 4-byte "krc1" header, then XOR-scrambled zlib data.
+    return inflateText(raw.subarray(4).map((b, i) => b ^ KRC_KEY[i % KRC_KEY.length]));
+  }
+
+  // KRC: [lineStart,lineDur]<offset,dur,0>word<offset,dur,0>word... (word offsets relative to the line).
+  function parseKrcWords(krc) {
+    const words = [];
+    let lineIndex = 0;
+    for (const raw of krc.split(/\r?\n|\r/)) {
+      const line = /^\[(\d+),(\d+)\](.*)$/.exec(raw.trim());
+      if (!line) continue;
+      const lineStart = Number(line[1]);
+      let added = false;
+      for (const m of line[3].matchAll(/<(\d+),(\d+)(?:,\d+)?>([^<]*)/g)) {
+        const start = lineStart + Number(m[1]);
+        const dur = Number(m[2]);
+        const prev = words[words.length - 1];
+        // Zero-length tokens carry the spaces/commas; keep their text on the previous syllable.
+        if (m[3] && dur <= 0 && added) prev.text += m[3];
+        if (!m[3] || dur <= 0) continue;
+        words.push({ text: m[3], startTime: start / 1000, endTime: (start + dur) / 1000, lineIndex });
+        added = true;
+      }
+      if (added) lineIndex++; // metadata rows have no timed words
+    }
+    return words.sort((a, b) => a.startTime - b.startTime);
+  }
+
+  async function fetchKugou(track) {
+    const keyword = `${track.artists} ${track.title}`;
+    const search = await directJson(`https://mobileservice.kugou.com/api/v3/search/song?format=json&keyword=${enc(keyword)}&page=1&pagesize=8`);
+    for (const song of search?.data?.info || []) {
+      if (!song.hash || !sameText(song.songname, track.title) || !sameText(song.singername, track.artists)) continue;
+      let duration = Number(song.duration) || 0;
+      if (duration <= 0 && track.durationSec) duration = track.durationSec;
+      if (track.durationSec && duration > 0 && Math.abs(duration - track.durationSec) > 15) continue; // a different recording
+      const found = await directJson(
+        `https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=${enc(keyword)}&duration=${duration * 1000}&hash=${enc(song.hash)}`
+      );
+      for (const c of found?.candidates || []) {
+        if (!c.id || !c.accesskey) continue;
+        const download = (fmt) =>
+          directJson(`https://lyrics.kugou.com/download?ver=1&client=pc&id=${enc(c.id)}&accesskey=${enc(c.accesskey)}&fmt=${fmt}&charset=utf8`);
+        const krc = (await download("krc"))?.content;
+        if (krc) {
+          const text = await krcDecode(krc).catch(() => null);
+          const words = text ? parseKrcWords(text) : [];
+          if (words.length) return rejectPlaceholder(karaokeToLyrics({ words, isWordSynced: true }, "KUGOU"), track);
+        }
+        const lrc = (await download("lrc"))?.content;
+        if (lrc) {
+          try {
+            const lyrics = lrcLyrics(utf8(base64Bytes(lrc)), "KUGOU");
+            if (lyrics) return rejectPlaceholder(lyrics, track);
+          } catch (_) {}
+        }
+      }
+    }
+    return null;
+  }
+
+  // ---- Kuwo ----
+  // Word sync (LRCX) comes from newlyric.kuwo.cn as zlib binary, which a text request mangles; it
+  // works where the host decodes it (UBAR's proxy). Elsewhere it parses to nothing and line sync is used.
+  const KUWO_KEY = "yeelion";
+  const kuwoLrcxUrl = (id) => "https://newlyric.kuwo.cn/newlyric.lrc?" +
+    btoa(String.fromCharCode(...[...`user=12345,web,web,web&requester=localhost&req=1&rid=MUSIC_${id}&lrcx=1`]
+      .map((c, i) => c.charCodeAt(0) ^ KUWO_KEY.charCodeAt(i % KUWO_KEY.length)))); // raw: escaped Base64 is refused
+  // [kuwo:<octal>] gives k1,k2; a word <a,b> starts (a+b)/2k1 ms into its line and lasts |a-b|/2k2 ms.
+  function parseKuwoLrcx(text) {
+    const key = /\[kuwo:([0-7]+)\]/.exec(text || "");
+    const v = key ? parseInt(key[1], 8) : 0;
+    const k1 = Math.floor(v / 10), k2 = v % 10;
+    if (!k1 || !k2) return [];
+    const words = [];
+    let lineIndex = 0;
+    for (const raw of text.split(/\r?\n/)) {
+      const t = /^\[(\d+):(\d+)(?:\.(\d+))?\](.*)$/.exec(raw.trim());
+      if (!t) continue;
+      const lineStart = (Number(t[1]) * 60 + Number(`${t[2]}.${t[3] || 0}`)) * 1000;
+      const line = [];
+      for (const m of t[4].matchAll(/<(-?\d+),(-?\d+)>([^<]*)/g)) {
+        const a = Number(m[1]), b = Number(m[2]);
+        const start = lineStart + Math.abs(a + b) / (2 * k1);
+        const dur = Math.abs(a - b) / (2 * k2);
+        if (!m[3].trim() || dur <= 0) continue; // <0,0> rows are translations
+        line.push({ text: m[3], startTime: start / 1000, endTime: (start + dur) / 1000, lineIndex });
+      }
+      // Title/credit rows are timed a few ms per word; sung words last 100 ms and more.
+      if (line.length && line.reduce((s, w) => s + w.endTime - w.startTime, 0) / line.length >= 0.06) {
+        words.push(...line);
+        lineIndex++;
+      }
+    }
+    return words;
+  }
+  const KUWO_CUT = /伴奏|片段|现场|翻唱|铃声|DJ版|试听/;
+  const kuwoText = (s) => String(s || "").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").trim();
+  async function fetchKuwo(track) {
+    const q = new URLSearchParams({
+      vipver: "1", client: "kt", ft: "music", cluster: "0", strategy: "2012", encoding: "utf8", rformat: "json",
+      mobi: "1", issubtitle: "1", show_copyright_off: "1", pn: "0", rn: "8", all: `${track.artists} ${track.title}`,
+    });
+    const search = await directJson(`https://www.kuwo.cn/search/searchMusicBykeyWord?${q}`);
+    const songs = (search?.abslist || []).filter((s) => {
+      const title = kuwoText(s.SONGNAME || s.NAME);
+      return normKey(title) === normKey(track.title) && sameText(kuwoText(s.ARTIST), track.artists) && !(KUWO_CUT.test(title) && !KUWO_CUT.test(track.title));
+    });
+    for (const song of songs.slice(0, 3)) {
+      const id = String(song.MUSICRID || song.DC_TARGETID || "").replace(/^MUSIC_/i, "");
+      if (!id) continue;
+      const words = parseKuwoLrcx(await directText(kuwoLrcxUrl(id)).catch(() => null));
+      if (words.length) return rejectPlaceholder(karaokeToLyrics({ words, isWordSynced: true }, "KUWO"), track);
+      const data = await directJson(`https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=${enc(id)}&httpsStatus=1`);
+      const lines = (data?.data?.lrclist || [])
+        .map((l) => ({ startTimeMs: Math.round(Number(l.time) * 1000), text: kuwoText(l.lineLyric) }))
+        .filter((l) => l.text && Number.isFinite(l.startTimeMs) && !/歌词翻译由.{0,24}提供/.test(l.text));
+      if (lines.length) return rejectPlaceholder({ type: "line", lines, provider: "KUWO" }, track);
+    }
+    return null;
+  }
+  // ---- direct sources (end) ----
+
+  // ---- AI sync: lrc.red times the words; AiSync/helper.py is the optional local backup ----
+  const AI_URL = "http://127.0.0.1:4877";
+  const AI_PROVIDER = "AI SYNC";
+  const AI_MANUAL_KEY = "upgraded-lyrics:AI_MANUAL"; // songs synced by hand: AI timing wins there
+  const aiManualUris = () => {
+    try {
+      const uris = JSON.parse(localStorage.getItem(AI_MANUAL_KEY));
+      return Array.isArray(uris) ? uris : [];
+    } catch (_) {
+      return [];
+    }
+  };
+
+  // AI timing is only ever shown when the user asked for it.
+  const aiWanted = (uri) => S("aiSync") || aiManualUris().includes(uri);
+
+  // lrc.red's AI keeps its result, so later plays get it from fetchLrcRed.
+  let lrcRedAiPausedUntil = 0;
+  async function lrcRedAiSync(track) {
+    let tried = null;
+    for (const find of [lrcRedOwnIsrc, lrcRedMatch]) {
+      const isrc = await find(track);
+      if (!isrc || isrc === tried) continue;
+      tried = isrc;
+      try {
+        // No headers: this address refuses requests that need a CORS preflight.
+        const res = await fetch(`https://lrc.red/s/${enc(isrc)}/sync`, { method: "POST", signal: AbortSignal.timeout(60000) });
+        if (res.ok) {
+          const lyrics = lrcRedLyrics(await res.json(), track, true);
+          if (lyrics?.type === "syllable") return cleanLyrics(lyrics, track);
+        } else if (res.status === 429 || res.status >= 500) throw new Error(`HTTP ${res.status}`);
+      } catch (err) {
+        console.warn("[Upgraded Lyrics] lrc.red AI sync failed:", err);
+        lrcRedAiPausedUntil = Date.now() + 10 * 60000; // down or busy: automatic mode leaves it alone for a while
+        return null;
+      }
+    }
+    return null;
+  }
+  function showAiSync(track, lyrics) {
+    sourceResults.get(track.uri)?.push(lyrics);
+    if (track.uri === currentTrackUri) pickLyricsSource(lyrics);
+  }
+
+  // null when the helper isn't running.
+  async function aiCall(path, body) {
+    try {
+      const res = await fetch(AI_URL + path, {
+        signal: AbortSignal.timeout(4000),
+        ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+      });
+      return res.ok ? await res.json() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function fetchAiSync(track) {
+    const saved = await aiCall(`/song?uri=${enc(track.uri)}`);
+    return saved?.lines?.length ? { type: "syllable", lines: saved.lines, ai: true, provider: AI_PROVIDER } : null;
+  }
+
+  // Plain text per line; backing vocals go as their own line right after it.
+  function aiLines(lyrics) {
+    const textOf = (part) => part.words?.length
+      ? part.words.map((w) => w.text + (w.isPartOfWord ? "" : " ")).join("").trim()
+      : part.text || "";
+    return lyrics.lines.flatMap((l) => [
+      { text: textOf(l), singer: l.singer },
+      ...(l.bg ? [{ text: textOf(l.bg), bg: true }] : []),
+    ]);
+  }
+
+  // The helper has to listen from 0:00, before the sources have answered.
+  // finishAutoAiSync drops the sound again if one of them has word timing.
+  let aiRecordRequest = null; // the lyrics must not reach the helper before the song does
+  function startAutoAiSync(track) {
+    if (!S("aiSync") || Spicetify.Player.getProgress() > 5000) return;
+    if (localStorage.getItem(TRACK_TTML_PREFIX + track.uri)) return;
+    aiRecordRequest = aiCall("/record", { uri: track.uri, title: track.origTitle });
+  }
+  async function finishAutoAiSync(track, lyrics) {
+    if (!S("aiSync")) return;
+    await aiRecordRequest;
+    if (lyrics?.lines?.length && lyrics.type !== "syllable") {
+      const synced = Date.now() > lrcRedAiPausedUntil && await lrcRedAiSync(track);
+      if (!synced) {
+        aiCall("/lines", { uri: track.uri, lines: aiLines(lyrics) });
+        return;
+      }
+      if (currentLyrics?.type !== "syllable") showAiSync(track, synced);
+    }
+    aiCall("/cancel", { uri: track.uri });
+  }
+
+  // Returns a message for the user.
+  async function startManualAiSync() {
+    const track = getTrackInfo();
+    const lyrics = currentLyrics;
+    if (!track || track.uri !== currentTrackUri || !lyrics?.lines?.length) return "This song has no lyrics to sync yet.";
+    if (localStorage.getItem(TRACK_TTML_PREFIX + track.uri)) return "This song uses your own TTML file. Remove it first, under Edit song.";
+    const remember = () => localStorage.setItem(AI_MANUAL_KEY, JSON.stringify([...new Set([...aiManualUris(), track.uri])]));
+    const synced = await lrcRedAiSync(track);
+    if (synced) {
+      remember();
+      showAiSync(track, synced);
+      return "Done.";
+    }
+    if (track.uri !== getTrackInfo()?.uri || !await aiCall("/record", { uri: track.uri, title: track.origTitle, force: true })) {
+      return "AI sync isn't available for this song right now. Try again later.";
+    }
+    await aiCall("/lines", { uri: track.uri, lines: aiLines(lyrics) });
+    remember();
+    Spicetify.Player.seek(0);
+    if (!Spicetify.Player.isPlaying()) Spicetify.Player.play();
+    return "";
+  }
+
+  async function removeAiSync() {
+    const uri = currentTrackUri;
+    await aiCall("/delete", { uri });
+    localStorage.setItem(AI_MANUAL_KEY, JSON.stringify(aiManualUris().filter((u) => u !== uri)));
+    lyricsCache.delete(uri);
+    sourceResults.delete(uri);
+    if (uri !== currentTrackUri) return;
+    currentTrackUri = null;
+    loadCurrentTrackLyrics();
+  }
+
+
+  function cleanLyrics(raw, track) {
+    const cleaned = S("stripCredits") ? stripCredits(raw, track) : raw;
+    return S("removeChinese") ? removeChineseLines(cleaned) : cleaned;
+  }
+
   async function fetchLyricsForTrack(track, onUpdate) {
+    const own = parseTtml(localStorage.getItem(TRACK_TTML_PREFIX + track.uri), "richsync");
+    if (own?.lines?.length) return { ...own, provider: "MY TTML" }; // the user's file beats every source
     const rank = { syllable: 3, line: 2, static: 1 };
-    // Tie order for equal sync types: Unison (community lyrics), local C#
-    // LyricsServer, Spicy Lyrics, then the browser-direct public sources.
+    // Tie order for equal sync types: Unison (community lyrics), Spicy Lyrics, lrc.red, Apple Music,
+    // the Chinese word-sync services, then the line-sync mirrors.
     const providers = [
       ["unison", fetchUnisonLyrics],
-      ["csharp", fetchCSharpServer],
       ["spicy", fetchSpicyLyrics],
+      ["lrcred", fetchLrcRed],
+      ["apple", fetchAppleMusic],
+      ["qq", fetchQQ],
+      ["kugou", fetchKugou],
+      ["kuwo", fetchKuwo],
+      ["blttml", fetchBetterLyricsTtml],
+      ["blqq", fetchBetterLyricsQq],
+      ["blkugou", fetchBetterLyricsKugou],
+      ["amlllrclib", fetchAmllLrclib],
+      ["lrccx", fetchLrcCx],
+      ["csharp", fetchCSharpServer],
       ["lrclib", fetchLrclib],
       ["ovh", fetchLyricsOvh],
     ].filter(([id]) => S(`src_${id}`)).map(([, fetchProvider]) => fetchProvider);
+    if (aiWanted(track.uri)) providers.push(fetchAiSync);
+    const manualAi = aiManualUris().includes(track.uri);
     // Better sync type always wins; on a tie, the earlier provider wins.
-    const score = (lyrics, order) => (rank[lyrics.type] || 0) * 10 - order;
+    // AI timing sits between line and word sync, or on top if the user synced this song by hand.
+    const score = (lyrics, order) => (lyrics.ai ? (manualAi ? 4 : 2.5) : rank[lyrics.type] || 0) * 100 - order;
 
     let best = null;
     let bestScore = -Infinity;
+    const found = []; // every source's usable result, for the Source picker in Quick settings
+    sourceResults.set(track.uri, found);
+    if (sourceResults.size > 4) sourceResults.delete(sourceResults.keys().next().value); // oldest songs
     const limitMs = S("providerTimeoutSec") * 1000; // 0 = wait as long as it takes
     const fetchWithLimit = (fetchProvider) => (limitMs
       ? Promise.race([fetchProvider(track), new Promise((resolve) => setTimeout(() => resolve(null), limitMs))])
@@ -3148,9 +4179,9 @@ function parseTtmlTime(value) {
     // A failed provider (offline server, missing key, no match) is just skipped.
     await Promise.allSettled(providers.map(async (fetchProvider, order) => {
       const raw = await fetchWithLimit(fetchProvider);
-      const cleaned = S("stripCredits") ? stripCredits(raw, track) : raw;
-      const lyrics = S("removeChinese") ? removeChineseLines(cleaned) : cleaned;
+      const lyrics = cleanLyrics(raw, track);
       if (!lyrics?.lines?.length) return;
+      found.push(lyrics);
       const s = score(lyrics, order);
       if (s <= bestScore) return;
       best = lyrics;
@@ -3384,12 +4415,13 @@ function parseTtmlTime(value) {
       }
 
       if (currentLyrics.type === "syllable" && Array.isArray(line.words)) {
-        appendWordSpans(lineEl, line.words, findTitleSyllables(line.words, titleTokens));
+        const words = shownWords(line);
+        appendWordSpans(lineEl, words, findTitleSyllables(words, titleTokens));
         // Background vocals: a smaller row that pops out of this line while sung.
         if (S("bgVocals") && line.bg?.words?.length) {
           const bgEl = document.createElement("div");
           bgEl.className = "ul-bg";
-          appendWordSpans(bgEl, line.bg.words, new Set());
+          appendWordSpans(bgEl, shownWords(line.bg), new Set());
           lineEl.appendChild(bgEl);
           bgRows.push({ el: bgEl, startTimeMs: line.bg.startTimeMs, endTimeMs: line.bg.endTimeMs, open: false });
         }
@@ -3408,6 +4440,17 @@ function parseTtmlTime(value) {
 
       scrollEl.appendChild(lineEl);
     });
+
+    // lrc.red asks for a link wherever its lyrics are shown.
+    if (currentLyrics.provider?.startsWith("LRC.RED")) {
+      const credit = document.createElement("div");
+      credit.className = "ul-unison-credit";
+      credit.style.cssText = "padding:18px 12px 24px;text-align:center;font-size:11px;opacity:.65;line-height:1.6;";
+      const link = Object.assign(document.createElement("a"), { textContent: "Lyrics from lrc.red", href: "https://lrc.red", target: "_blank", rel: "noopener noreferrer" });
+      link.style.cssText = "color:inherit;text-decoration:underline;";
+      credit.appendChild(link);
+      scrollEl.appendChild(credit);
+    }
 
     // Unison requires visible, clickable credit for both the database and submitter.
     if (currentLyrics.unisonAttribution) {
@@ -3453,6 +4496,7 @@ function parseTtmlTime(value) {
   }
 
   let lastSyncFrame = 0;
+  let lastLineKey = "";
   function updateSync() {
     if (!isOpen) return;
     const fpsCap = Number(S("fpsCap"));
@@ -3494,11 +4538,21 @@ function parseTtmlTime(value) {
         }
       }
 
+      // Duets: an earlier line whose words are still being sung stays active, not past.
+      // shortcut: only checks the 8 lines before the active one; enough for real overlaps.
+      const stillSinging = new Set();
+      for (let i = activeIdx - 1; i >= 0 && i >= activeIdx - 8; i--) {
+        if ((lines[i]._endMs ??= lineEndMs(lines[i]) ?? -Infinity) > progressMs) stillSinging.add(i);
+      }
+      const lineKey = `${activeIdx}:${[...stillSinging]}`;
+      const linesChanged = activeIdx !== lastActiveLineIndex || lineKey !== lastLineKey;
+      lastLineKey = lineKey;
+
       const lineEls = scrollEl.children;
-      if (activeIdx !== lastActiveLineIndex) {
+      if (linesChanged) {
         for (let i = 0; i < lineEls.length; i++) {
           const el = lineEls[i];
-          if (i === activeIdx) {
+          if (i === activeIdx || stillSinging.has(i)) {
             el.classList.add("active");
             el.classList.remove("past");
           } else if (i < activeIdx) {
@@ -3510,9 +4564,9 @@ function parseTtmlTime(value) {
         }
       }
 
-      if (activeIdx !== lastActiveLineIndex) {
+      if (linesChanged) {
         for (let i = 0; i < lineEls.length; i++) {
-          if (i < activeIdx) {
+          if (i < activeIdx && !stillSinging.has(i)) {
             // Drop finished fill-forwards animations (and the letter glow filters they hold)
             // on past lines; the .sung CSS state looks the same without the per-letter cost.
             if (S("cancelPast")) allWords(lines[i]).forEach((w) => {
@@ -3534,10 +4588,10 @@ function parseTtmlTime(value) {
         }
       }
       if (currentLyrics.type === "syllable" && activeIdx !== lastActiveLineIndex && activeIdx >= 0) {
-        for (let lookahead = 0, ahead = S("lookahead"); lookahead <= ahead; lookahead++) {
-          const targetLine = lines[activeIdx + lookahead];
-          if (!targetLine) break;
-          allWords(targetLine).forEach((w) => {
+        // Overlapping duet lines first (needed after a seek), then the lines ahead.
+        const targets = [...stillSinging].map((i) => lines[i]);
+        for (let k = 0, ahead = S("lookahead"); k <= ahead && lines[activeIdx + k]; k++) targets.push(lines[activeIdx + k]);
+        targets.forEach((targetLine) => allWords(targetLine).forEach((w) => {
             if (w._played) return;
             createLetterAnimations(w);
             w._played = true;
@@ -3558,8 +4612,7 @@ function parseTtmlTime(value) {
                 else anim.pause();
               });
             }
-          });
-        }
+          }));
       }
 
       if (activeIdx !== lastActiveLineIndex) {
@@ -3602,8 +4655,11 @@ function parseTtmlTime(value) {
       return;
     }
     loadAudioEnvelope(track.uri); // async; dots breathe until it arrives
+    startAutoAiSync(track);
 
     currentTrackUri = track.uri;
+    songOffsetMs = getTrackOverride(track.uri).offsetMs || 0;
+    fillSongEdit?.();
     lastSpotifyProgress = 0;
     lastSpotifyPerfTime = 0;
     lastSyncProgressMs = null;
@@ -3628,6 +4684,7 @@ function parseTtmlTime(value) {
       isLoading = false;
       lastError = null;
       renderLyrics();
+      finishAutoAiSync(track, cachedLyrics);
       return;
     }
 
@@ -3650,13 +4707,28 @@ function parseTtmlTime(value) {
     };
 
     try {
-      showLyrics(await (pending || fetchLyricsForTrack(track, showLyrics)));
+      const lyrics = await (pending || fetchLyricsForTrack(track, showLyrics));
+      showLyrics(lyrics);
+      finishAutoAiSync(track, lyrics);
     } catch (err) {
+      finishAutoAiSync(track, null);
       if (requestId !== lyricsRequestId) return;
       lastError = err?.message || "UNKNOWN_ERROR";
       isLoading = false;
       renderLyrics();
     }
+  }
+
+  // Quick settings › Source: show another source's lyrics for this song.
+  function pickLyricsSource(lyrics) {
+    if (!lyrics || lyrics === currentLyrics) return;
+    lyricsRequestId++; // a slower source arriving later must not swap it back
+    resetWordAnimations(); // stop the old source's animations
+    currentLyrics = lyrics;
+    isLoading = false;
+    lastError = null;
+    resetWordAnimations(); // clear state left from an earlier showing of this source
+    renderLyrics();
   }
 
   // ============================================================================

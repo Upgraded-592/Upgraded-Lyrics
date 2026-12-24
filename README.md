@@ -13,6 +13,8 @@ Built to make lyrics more accessible, customizable, and enjoyable.
 - 🎤 **Synchronized Lyrics** – Follow along with lyrics as the song plays.
 - ⚡ **Smooth Synchronization** – Smooth playback tracking for a better reading experience.
 - 🎨 **Customizable Experience** – Designed with flexibility and personalization in mind.
+- 🤖 **AI Sync (optional)** – Ask AI to time every word when a song has no word sync. Off by default.
+- 🌐 **Many Lyrics Sources** – Checks over a dozen sources at once and shows the best-timed result. No API key needed.
 - 🎵 **Spotify Integration** – Works within the Spotify desktop experience through Spicetify.
 - 🛠️ **Actively Developed** – Improvements, fixes, and new features as development continues.
 
@@ -26,7 +28,11 @@ Built to make lyrics more accessible, customizable, and enjoyable.
 - [Spicetify](https://spicetify.app/)
 - A compatible version of Upgraded Lyrics
 
-### Setup
+### Marketplace
+
+Open the [Spicetify Marketplace](https://github.com/spicetify/marketplace), search for **Upgraded Lyrics** under Extensions and click install.
+
+### Manual setup
 
 1. Install Spicetify.
 2. Download or clone this repository.
@@ -49,7 +55,39 @@ Built to make lyrics more accessible, customizable, and enjoyable.
 
 - Spotify
 - Spicetify
-- Spicy Lyrics API key stored in environment variables named `SPICY_LYRICS_API_KEY` (this is safe in the code and will not be transmitted to me or anyone else then Spicy Lyrics in any way, DO NOT SHARE THIS KEY ON THE INTERNET)
+- Optional: a Spicy Lyrics API key, which adds Spicy Lyrics as one more source. Paste it in **Settings > Lyrics sources > Spicy Lyrics API** (it is only sent to Spicy Lyrics, DO NOT SHARE THIS KEY ON THE INTERNET)
+
+---
+
+## 🤖 AI Sync
+
+Both controls are in **Settings > Quick settings**:
+
+- **AI sync** – Only for songs where no source has word timing. Off by default.
+- **Sync this song with AI** – Times the current song, even if it already has word sync.
+
+AI timing is never shown unless you use one of these. It is made by [lrc.red](https://lrc.red), so there is nothing to install. It only works for songs in their catalogue and while their AI is available. lrc.red may keep the result for others to use.
+
+### Local backup (Windows, advanced)
+
+When lrc.red can't time a song, the extension uses a helper on your own PC if it is running. It needs Python 3.12, Git, an NVIDIA graphics card (about 4.6 GB of video memory while timing) and about 6 GB of disk space.
+
+1. Download this repository and run `AiSync\setup.ps1` once.
+2. Run `AiSync\start.ps1` whenever you want to use it. Close its window to stop it.
+
+The helper listens to one full play with the lyrics open, and the word timing shows from the next play. Pausing, skipping or moving the song cancels it. Only Spotify's sound is heard, it stays in memory, and only the timings are saved.
+
+It uses [HyperSync](https://github.com/HyperAGILab/HyperSync), whose model is for non-commercial use only (CC BY-NC-SA 4.0).
+
+---
+
+## 🌐 Lyrics Sources
+
+[Unison](https://unison.betterlyrics.org), [lrc.red](https://lrc.red), Apple Music (through the community LyricsPlus server), Spicy Lyrics, Better Lyrics, QQ Music, KuGou, Kuwo, AMLL, lrc.cx, [LRCLIB](https://lrclib.net) and lyrics.ovh.
+
+To find lyrics, the extension sends the song's title, artist, album and similar details to these services. Turn any of them off in **Settings > Lyrics sources**.
+
+---
 
 ## 🗺️ Roadmap
 

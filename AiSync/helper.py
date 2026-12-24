@@ -1,0 +1,371 @@
+"""AI word sync helper for Upgraded Lyrics.
+
+Listens to one full play of a song (Spotify's sound only, kept in memory, never saved),
+times each word with HyperSync, and stores only the timings.
+Self-check: python helper.py --test
+"""
+import asyncio
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+PORT = 4877
+ORIGIN = "https://xpui.app.spotify.com"  # only Spotify's own page may use the helper
+HOME = Path(os.environ["LOCALAPPDATA"]) / "UpgradedLyrics" / "ai"
+RATE = 48000
+MAX_SEC = 600  # shortcut: longer songs may not fit in 12 GB of video memory; split them if ever needed
+
+
+class Failed(Exception):
+    """The message is shown to the user in Quick settings."""
+
+
+class Job:
+    def __init__(self, uri, title, force):
+        self.uri, self.title, self.force = uri, title, force
+        self.lines = None
+        self.cancelled = False
+        self.state = "waiting"
+        self.error = ""
+
+
+lock = threading.Lock()
+align_lock = threading.Lock()  # one song at a time on the graphics card
+job = None  # the latest job
+
+
+def song_file(uri):
+    return HOME / "songs" / (hashlib.sha1(uri.encode()).hexdigest() + ".json")
+
+
+# ---- recording ----
+def load_recorder():
+    """Slow the first time (10 s or more), so it runs at startup: a song's start would be missed otherwise."""
+    import numpy, proctap, psutil, winrt.windows.foundation.collections, winrt.windows.media.control  # noqa: F401
+
+
+def spotify_pid():
+    import psutil
+    found = {p.pid: p for p in psutil.process_iter(["name", "ppid", "create_time"]) if (p.info["name"] or "").lower() == "spotify.exe"}
+    roots = [p for p in found.values() if p.info["ppid"] not in found]
+    if not roots:
+        raise Failed("Spotify isn't running.")
+    return max(roots, key=lambda p: p.info["create_time"]).pid
+
+
+async def playback(manager):
+    """(title, playing, position, length) of Spotify, or None."""
+    s = next((s for s in manager.get_sessions() if "spotify" in s.source_app_user_model_id.lower()), None)
+    if not s:
+        return None
+    try:
+        t = s.get_timeline_properties()
+        title = (await s.try_get_media_properties_async()).title
+        playing = int(s.get_playback_info().playback_status) == 4
+    except OSError:  # Spotify is switching songs
+        return None
+    pos = t.position.total_seconds() + (time.time() - t.last_updated_time.timestamp() if playing else 0)
+    return title.casefold().strip(), playing, pos, t.end_time.total_seconds()
+
+
+async def record(j):
+    """Stereo float32 audio of one full play, starting at 0:00. None if cancelled."""
+    import numpy as np
+    from proctap import ProcessAudioCapture
+    from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
+
+    manager = await Manager.request_async()
+    chunks, stamps = [], []
+
+    def on_audio(data, _frames):
+        chunks.append(data)
+        stamps.append(time.time())
+
+    capture = ProcessAudioCapture(spotify_pid(), on_data=on_audio)
+    capture.start()
+    zeros = []  # when 0:00 of the song was, by the clock; constant unless paused or moved
+    armed = time.time()
+    pos = length = 0
+    title = j.title.casefold().strip()
+    try:
+        while not j.cancelled:
+            await asyncio.sleep(0.4)
+            p = await playback(manager)
+            if not zeros:
+                if p and p[0] == title and p[1] and p[2] < 7:
+                    zeros.append(time.time() - p[2])
+                    j.state = "recording"
+                elif time.time() - armed > 12:
+                    raise Failed("The song didn't start from the beginning.")
+                continue
+            if not p:
+                continue
+            if p[0] != title:
+                break  # next song
+            if not p[1]:
+                if length and pos > length - 3:
+                    break  # stopped at the end
+                raise Failed("The song was paused. AI sync needs one full play.")
+            pos, length = p[2], p[3]
+            zero = time.time() - pos
+            if abs(zero - zeros[0]) > 1.5:
+                if pos > 7:
+                    raise Failed("The song was moved. AI sync needs one full play.")
+                zeros = []  # started over
+                armed = time.time()
+                continue
+            zeros.append(zero)
+            if length > MAX_SEC:
+                raise Failed("Songs over 10 minutes are too long for AI sync.")
+            if length and pos > length - 1:
+                break
+    finally:
+        capture.stop()
+    if j.cancelled:
+        return None
+    if not length or pos < length - 5:
+        raise Failed("The song was skipped. AI sync needs one full play.")
+    if not chunks:
+        raise Failed("No sound came from Spotify.")
+    audio = np.frombuffer(b"".join(chunks), np.float32).reshape(-1, 2)
+    seconds = len(audio) / RATE
+    if abs((stamps[-1] - stamps[0]) - seconds) > 0.5:
+        raise Failed("The recording had gaps. Play the song again.")
+    # Move the start to 0:00 of the song.
+    lead = (stamps[-1] - seconds) - float(np.median(zeros))
+    if lead < 0:
+        audio = audio[int(-lead * RATE):]
+    else:
+        audio = np.vstack([np.zeros((int(lead * RATE), 2), np.float32), audio])
+    if float(np.sqrt((audio ** 2).mean())) < 1e-4:
+        raise Failed("Spotify was muted.")
+    return audio
+
+
+# ---- alignment ----
+def timed_lines(lines, aligned):
+    """Lyric lines plus HyperSync's lines -> the extension's line format (times in ms)."""
+    if len(lines) != len(aligned):
+        raise Failed("The AI returned a different number of lines.")
+    words = [w for l in aligned for w in l["words"]]
+    if not words or sum(w["skipped"] for w in words) > 0.3 * len(words):
+        raise Failed("The sound didn't match these lyrics.")
+    # Words the AI could not hear sit between their neighbours.
+    known = [i for i, w in enumerate(words) if not w["skipped"]]
+    for i, w in enumerate(words):
+        if w["skipped"]:
+            before = max((k for k in known if k < i), default=None)
+            after = min((k for k in known if k > i), default=None)
+            a = words[before]["end"] if before is not None else max(0, words[after]["start"] - 0.3)
+            b = max(a, words[after]["start"]) if after is not None else a + 0.3
+            first = before + 1 if before is not None else 0
+            count = (after if after is not None else len(words)) - first
+            w["start"] = a + (b - a) * (i - first) / count
+            w["end"] = a + (b - a) * (i - first + 1) / count
+    out = []
+    for line, al in zip(lines, aligned):
+        text, at, shown = line["text"], 0, []
+        for w in al["words"]:
+            found = text.find(w["text"], at)
+            if found >= 0:
+                at = found + len(w["text"])
+            start = round(w["start"] * 1000)
+            shown.append({
+                "text": w["text"],
+                "startTimeMs": start,
+                "endTimeMs": max(start + 1, round(w["end"] * 1000)),
+                "isPartOfWord": found >= 0 and at < len(text) and not text[at].isspace(),
+            })
+        if not shown:
+            continue
+        shown[-1]["isPartOfWord"] = False
+        part = {"startTimeMs": shown[0]["startTimeMs"], "endTimeMs": max(w["endTimeMs"] for w in shown), "words": shown}
+        if line.get("bg") and out:
+            out[-1]["bg"] = part
+        else:
+            out.append({**part, "text": text, "singer": line.get("singer") or 0})
+    return out
+
+
+def align_child():
+    """Runs in its own process, so video memory is free again afterwards. Audio comes in on stdin."""
+    real_out, sys.stdout = sys.stdout, sys.stderr
+    import numpy as np
+    import torch
+    import torchaudio
+    from hypersync import HyperSync, api
+
+    texts = json.loads(sys.stdin.buffer.readline())
+    audio = np.frombuffer(sys.stdin.buffer.read(), np.float32).reshape(-1, 2).T.copy()
+    if not torch.cuda.is_available():
+        raise SystemExit("no NVIDIA graphics card")
+    wav = torchaudio.functional.resample(torch.from_numpy(audio), RATE, 24000)
+    api.load_audio_24k = lambda _path, stereo=True: wav if stereo else wav.mean(0)  # memory, not a file
+    result = HyperSync.from_pretrained(str(HOME / "model")).align("song", texts)
+    real_out.write(json.dumps(result.lines))
+    real_out.flush()
+
+
+def align(lines, audio):
+    data = json.dumps([l["text"] for l in lines]).encode() + b"\n" + audio.tobytes()
+    env = {**os.environ, "HF_HUB_OFFLINE": "1", "PYTHONUTF8": "1"}
+    with align_lock:
+        try:
+            r = subprocess.run([sys.executable, __file__, "--align"], input=data, capture_output=True, timeout=300, env=env,
+                               creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+        except subprocess.TimeoutExpired:
+            raise Failed("The AI took too long.")
+    if r.returncode:
+        detail = r.stderr.decode("utf8", "replace")
+        print(f"AI process exit code {r.returncode:#x}\n{detail[-3000:]}", flush=True)
+        raise Failed("Not enough video memory. Close other apps and play it again." if "out of memory" in detail.lower()
+                     else "The AI model failed. Details are in the helper's window.")
+    return timed_lines(lines, json.loads(r.stdout))
+
+
+def run(j):
+    try:
+        audio = asyncio.run(record(j))
+        until = time.time() + 60  # slow lyric sources
+        while audio is not None and j.lines is None and not j.cancelled and time.time() < until:
+            time.sleep(0.5)
+        if audio is None or j.cancelled or not j.lines:
+            j.state = "idle"
+            return
+        j.state = "aligning"
+        lines = align(j.lines, audio)
+        target = song_file(j.uri)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temp = target.with_suffix(".tmp")
+        temp.write_text(json.dumps({"uri": j.uri, "title": j.title, "lines": lines}), encoding="utf8")
+        temp.replace(target)
+        j.state = "done"
+    except Failed as e:
+        j.state, j.error = "failed", str(e)
+    except Exception as e:
+        j.state, j.error = "failed", "Unexpected error. Details are in the helper's window."
+        print(repr(e), flush=True)
+    finally:
+        print(f"{j.title}: {j.state} {j.error}", flush=True)
+
+
+# ---- requests from the extension ----
+def clean_lines(raw):
+    lines = []
+    for l in raw[:1000]:
+        text = " ".join(str(l.get("text") or "").split())[:500]
+        if any(c.isalnum() for c in text):
+            lines.append({"text": text, "singer": int(l.get("singer") or 0), "bg": bool(l.get("bg"))})
+    return lines
+
+
+def handle(path, query, body):
+    global job
+    uri = str((body or {}).get("uri") or query.get("uri", [""])[0])[:500]
+    with lock:
+        current = job if job and job.uri == uri else None
+        if path == "/status":
+            return {"state": job.state, "error": job.error, "title": job.title, "uri": job.uri} if job else {"state": "idle"}
+        if not uri:
+            return {"error": "no uri"}
+        if path == "/song":
+            f = song_file(uri)
+            return json.loads(f.read_text(encoding="utf8")) if f.exists() else {}
+        if body is None:
+            return {"error": "unknown request"}
+        if path == "/record":
+            force = bool(body.get("force"))
+            if song_file(uri).exists() and not force:
+                return {"saved": True}
+            if job and job.state in ("waiting", "recording"):
+                job.cancelled = True
+            job = Job(uri, str(body.get("title") or "")[:500], force)
+            threading.Thread(target=run, args=(job,), daemon=True).start()
+        elif path == "/lines":
+            # A manual run keeps the lyrics the user chose.
+            if current and not (current.force and current.lines):
+                current.lines = clean_lines(body.get("lines") or [])
+        elif path == "/cancel":
+            if current and not current.force:
+                current.cancelled = True
+        elif path == "/delete":
+            song_file(uri).unlink(missing_ok=True)
+        else:
+            return {"error": "unknown request"}
+        return {"ok": True}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, code, data=None):
+        out = json.dumps(data).encode() if data is not None else b""
+        self.send_response(code)
+        self.send_header("Access-Control-Allow-Origin", ORIGIN)
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def serve(self):
+        # Other websites must not be able to start a recording or read the results.
+        if self.headers.get("Origin") != ORIGIN or self.headers.get("Host") != f"127.0.0.1:{PORT}":
+            return self.reply(403, {"error": "not allowed"})
+        if self.command == "OPTIONS":
+            return self.reply(204)
+        url = urlparse(self.path)
+        try:
+            body = None
+            if self.command == "POST":
+                size = int(self.headers.get("Content-Length") or 0)
+                if size > 1_000_000:
+                    return self.reply(413, {"error": "too large"})
+                body = json.loads(self.rfile.read(size))
+            self.reply(200, handle(url.path, parse_qs(url.query), body))
+        except (ValueError, TypeError, AttributeError):
+            self.reply(400, {"error": "bad request"})
+
+    do_GET = do_POST = do_OPTIONS = serve
+
+    def log_message(self, *_):
+        pass
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = False  # on Windows, True would let two helpers share the port
+
+
+def self_test():
+    w = lambda t, s=0.0, e=0.0, skip=False: {"text": t, "start": s, "end": e, "skipped": skip}
+    got = timed_lines(
+        [{"text": "one two-three", "singer": 2}, {"text": "echo", "bg": True}, {"text": "four five six seven"}],
+        [{"words": [w("one", 1, 2), w("two-", 2, 3), w("three", 3, 4)]}, {"words": [w("echo", 4, 5)]},
+         {"words": [w("four", 5, 6), w("five", skip=True), w("six", skip=True), w("seven", 8, 9)]}])
+    assert [x["isPartOfWord"] for x in got[0]["words"]] == [False, True, False]
+    assert got[0]["bg"]["startTimeMs"] == 4000 and got[0]["singer"] == 2 and len(got) == 2
+    assert [x["startTimeMs"] for x in got[1]["words"]] == [5000, 6000, 7000, 8000]
+    try:
+        timed_lines([{"text": "a b"}], [{"words": [w("a", 1, 2), w("b", skip=True)]}])
+        raise AssertionError("mismatch was accepted")
+    except Failed:
+        pass
+    assert clean_lines([{"text": " ♪ "}, {"text": "a  b", "singer": None}]) == [{"text": "a b", "singer": 0, "bg": False}]
+    print("ok")
+
+
+if __name__ == "__main__":
+    if "--align" in sys.argv:
+        align_child()
+    elif "--test" in sys.argv:
+        self_test()
+    else:
+        print("Starting...", flush=True)
+        load_recorder()
+        print(f"AI sync helper is running on 127.0.0.1:{PORT}. Close this window to stop it.", flush=True)
+        Server(("127.0.0.1", PORT), Handler).serve_forever()

@@ -1078,14 +1078,20 @@
     const desc = settingsEl("div", "ul-set-desc", idle);
     desc.setAttribute("role", "status");
     label.appendChild(desc);
+    const link = settingsEl("input", "ul-set-text");
+    link.type = "url";
+    link.placeholder = "YouTube Music link";
+    link.setAttribute("aria-label", "YouTube Music link of this song, for AI sync");
     const ctl = settingsEl("div", "ul-set-ctl");
+    if (AI_MODEL_URL) ctl.appendChild(link);
     const go = settingsEl("button", "ul-btn", "Sync");
     let working = false;
     let message = "";
     go.addEventListener("click", async () => {
       go.disabled = working = true;
-      desc.textContent = "Timing the words. This can take up to a minute...";
-      message = await startManualAiSync();
+      desc.textContent = "Timing the words. This can take a few minutes...";
+      message = await startManualAiSync(link.value.trim());
+      desc.textContent = message || idle;
       go.disabled = working = false;
       await showStatus();
     });
@@ -1102,8 +1108,13 @@
     }
     row.append(label, ctl);
 
-    // Progress of the optional local helper; without it only the button's own message shows.
+    // Progress of timing on this computer; without any, only the button's own message shows.
     async function showStatus() {
+      if (aiJob) {
+        go.disabled = true;
+        desc.textContent = aiJob.uri === currentTrackUri ? aiJob.text : "Another song is still being timed.";
+        return;
+      }
       const st = await aiCall("/status");
       if (working) return;
       const here = st?.uri === currentTrackUri;
@@ -4003,7 +4014,8 @@ function parseTtmlTime(value) {
   }
   // ---- direct sources (end) ----
 
-  // ---- AI sync: lrc.red times the words; AiSync/helper.py is the optional local backup ----
+  // ---- AI sync: lrc.red times the words. By hand only, Composer's aligner can do it here with audio from
+  // Composer Bridge (Aligner/), or AiSync/helper.py by listening ----
   const AI_URL = "http://127.0.0.1:4877";
   const AI_PROVIDER = "AI SYNC";
   const AI_MANUAL_KEY = "upgraded-lyrics:AI_MANUAL"; // songs synced by hand: AI timing wins there
@@ -4060,8 +4072,13 @@ function parseTtmlTime(value) {
     }
   }
 
+  // Songs timed here are kept in the browser's cache storage; localStorage is too small for them.
+  const AI_CACHE = "upgraded-lyrics-ai-sync";
+  const aiCacheKey = (uri) => `https://upgraded-lyrics.invalid/${enc(uri)}`;
+
   async function fetchAiSync(track) {
-    const saved = await aiCall(`/song?uri=${enc(track.uri)}`);
+    const kept = await (await caches.open(AI_CACHE)).match(aiCacheKey(track.uri));
+    const saved = kept ? await kept.json() : await aiCall(`/song?uri=${enc(track.uri)}`);
     return saved?.lines?.length ? { type: "syllable", lines: saved.lines, ai: true, provider: AI_PROVIDER } : null;
   }
 
@@ -4098,8 +4115,67 @@ function parseTtmlTime(value) {
     aiCall("/cancel", { uri: track.uri });
   }
 
+  const BRIDGE_URL = "http://localhost:7777";
+  const ALIGNER_URL = "https://cdn.jsdelivr.net/gh/Upgraded-592/Upgraded-Lyrics@main/upgraded-lyrics-aligner.js";
+  const AI_MODEL_URL = ""; // folder holding the two files named in Aligner/models.ts; empty turns this route off
+  let aiJob = null; // { uri, text } while a song is being timed here
+
+  // Times the words on this computer. Returns the lyrics, or a message for the user when it can't.
+  async function alignHere(track, link, report) {
+    if (!AI_MODEL_URL) return "AI sync isn't available for this song right now. Try again later.";
+    const timed = [currentLyrics, ...(sourceResults.get(track.uri) || [])]
+      .find((l) => l && !l.ai && l.type !== "static" && l.lines?.length);
+    if (!timed || !track.durationSec) return "AI sync needs lyrics with line timing, and no source has them for this song.";
+    const bridge = await fetch(`${BRIDGE_URL}/health`, { signal: AbortSignal.timeout(4000) }).catch(() => null);
+    if (!bridge?.ok) return "Start Composer Bridge, and add https://xpui.app.spotify.com to its allowed origins.";
+    const pasted = link.match(/(?:[?&]v=|youtu\.be\/)([\w-]{11})(?![\w-])/)?.[1];
+    if (link && !pasted) return "That isn't a YouTube link to a song.";
+    const videoId = pasted || (sourceResults.get(track.uri) || []).find((l) => l.unisonAttribution?.videoId)?.unisonAttribution.videoId;
+    if (!videoId) return "Paste this song's YouTube Music link in the box, then press Sync again.";
+    try {
+      report("Getting the audio...");
+      const audio = await fetch(`${BRIDGE_URL}/audio/${enc(videoId)}`, { signal: AbortSignal.timeout(180000) });
+      if (!audio.ok) return "Composer Bridge couldn't get this song's audio.";
+      const { alignSong } = await import(ALIGNER_URL);
+      const lines = timed.lines.map((l) => ({
+        text: l.words?.length ? l.words.map((w) => w.text + (w.isPartOfWord ? "" : " ")).join("").trim() : l.text || "",
+        begin: l.startTimeMs / 1000,
+        end: (l.endTimeMs ?? l.startTimeMs) / 1000,
+      }));
+      const words = await alignSong(await audio.blob(), lines, {
+        modelBase: AI_MODEL_URL,
+        duration: track.durationSec,
+        signal: AbortSignal.timeout(20 * 60000),
+        onProgress: (stage, done, total) => report(stage === "download"
+          ? `Loading the AI model: ${Math.round((100 * done) / total)}% (420 MB, downloaded once)`
+          : `Timing the words: line ${done} of ${total}`),
+      });
+      const sung = lines.filter((l) => l.text).length;
+      if (words.filter(Boolean).length < sung * 0.7) return "The AI couldn't match these lyrics to the song.";
+      return {
+        type: "syllable",
+        ai: true,
+        provider: AI_PROVIDER,
+        lines: timed.lines.map((l, i) => {
+          if (!words[i]) return l;
+          const ms = (seconds) => Math.round(seconds * 1000);
+          const timedWords = words[i].map((w) => ({
+            text: w.text, startTimeMs: ms(w.begin), endTimeMs: ms(w.end), isPartOfWord: w.joinsNext,
+          }));
+          return { ...l, words: timedWords, startTimeMs: timedWords[0].startTimeMs, endTimeMs: timedWords.at(-1).endTimeMs };
+        }),
+      };
+    } catch (err) {
+      console.warn("[Upgraded Lyrics] AI sync on this computer failed:", err);
+      return err?.message === "wrong-length"
+        ? "That video has a different length than the song on Spotify. Paste a link to the same version."
+        : "AI sync failed on this computer. Try again later.";
+    }
+  }
+
   // Returns a message for the user.
-  async function startManualAiSync() {
+  async function startManualAiSync(link = "") {
+    if (aiJob) return "Another song is still being timed.";
     const track = getTrackInfo();
     const lyrics = currentLyrics;
     if (!track || track.uri !== currentTrackUri || !lyrics?.lines?.length) return "This song has no lyrics to sync yet.";
@@ -4111,8 +4187,16 @@ function parseTtmlTime(value) {
       showAiSync(track, synced);
       return "Done.";
     }
+    aiJob = { uri: track.uri, text: "Timing the words..." };
+    const made = await alignHere(track, link, (text) => { aiJob.text = text; }).finally(() => { aiJob = null; });
+    if (typeof made !== "string") {
+      await (await caches.open(AI_CACHE)).put(aiCacheKey(track.uri), new Response(JSON.stringify({ lines: made.lines })));
+      remember();
+      showAiSync(track, made);
+      return "Done.";
+    }
     if (track.uri !== getTrackInfo()?.uri || !await aiCall("/record", { uri: track.uri, title: track.origTitle, force: true })) {
-      return "AI sync isn't available for this song right now. Try again later.";
+      return made;
     }
     await aiCall("/lines", { uri: track.uri, lines: aiLines(lyrics) });
     remember();
@@ -4123,6 +4207,7 @@ function parseTtmlTime(value) {
 
   async function removeAiSync() {
     const uri = currentTrackUri;
+    await (await caches.open(AI_CACHE)).delete(aiCacheKey(uri));
     await aiCall("/delete", { uri });
     localStorage.setItem(AI_MANUAL_KEY, JSON.stringify(aiManualUris().filter((u) => u !== uri)));
     lyricsCache.delete(uri);

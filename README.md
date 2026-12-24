@@ -68,6 +68,16 @@ Both controls are in **Settings > Quick settings**:
 
 AI timing is never shown unless you use one of these. It is made by [lrc.red](https://lrc.red), so there is nothing to install. It only works for songs in their catalogue and while their AI is available. lrc.red may keep the result for others to use.
 
+### With Composer Bridge (no graphics card needed)
+
+When lrc.red can't time a song, **Sync this song with AI** can do it inside Spotify, using [Composer](https://github.com/better-lyrics/composer)'s auto-align:
+
+1. Install [Composer Bridge](https://github.com/better-lyrics/composer-bridge) and keep it running.
+2. In its networking settings, add `https://xpui.app.spotify.com` to the allowed origins, then restart it. Every Spicetify extension you use can then reach Bridge.
+3. Open **Settings > Quick settings**, paste the song's YouTube Music link next to **Sync this song with AI**, and press **Sync**. If the current lyrics came from Unison, the link is optional.
+
+It takes about 2 to 3 minutes, and you can keep listening. The first time also downloads a 420 MB model. The song needs lyrics with line timing. A video of a different length is refused, but wrong lyrics are not noticed, so check the lyrics first. Bridge downloads the audio from YouTube, which YouTube's terms don't allow; whether to use it is up to you.
+
 ### Local backup (Windows, advanced)
 
 When lrc.red can't time a song, the extension uses a helper on your own PC if it is running. It needs Python 3.12, Git, an NVIDIA graphics card (about 4.6 GB of video memory while timing) and about 6 GB of disk space.
@@ -112,9 +122,11 @@ Please make sure your changes are tested before submitting them.
 
 ## 📄 License
 
-This project is licensed under the **MIT License**.
+This project is licensed under the **GNU AGPL v3**, because `upgraded-lyrics-aligner.js` is built from [Composer](https://github.com/better-lyrics/composer) (AGPL v3, commit `642071a`). Its source is that commit plus the `Aligner` folder.
 
-See the [LICENSE](LICENSE) file for details.
+See the [LICENSE](LICENSE) file for details. Versions released before this change stay under the MIT License.
+
+The word timing model is [HubertFA](https://github.com/wolfgitpr/HubertFA) v0.0.7 (Apache 2.0).
 
 ---
 

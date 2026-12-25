@@ -388,10 +388,10 @@
     classic: {},
     song: {},
     glass: { glowColor: "#8fd0ff", activeHaloColor: "#8fd0ff", bgColor: "#10141c", bgBlur: 30, bgBright: 0.72, bgSat: 1.5, vigEdge: 0.3, vigWash: 0.8 },
-    electro: { glowColor: "#a86bff", activeHaloColor: "#a86bff", activeHaloA: 0.3, sungColor: "#fbf7ff", dotColor: "#e3d1ff", bgColor: "#0a0618", bgGray: 0.9, bgBright: 0.28 },
+    electro: { glowColor: "#a8ec1c", activeHaloColor: "#2b82ff", activeHaloA: 0.45, sungColor: "#fbfff0", dotColor: "#dcf7a0", bgColor: "#03101f", bgGray: 0.9, bgBright: 0.28, vigEdge: 0.3 },
     hydro: { glowColor: "#2f9dff", activeHaloColor: "#2f9dff", activeHaloA: 0.3, sungColor: "#f2faff", dotColor: "#c4e8ff", bgColor: "#03121f", bgGray: 0.9, bgBright: 0.28 },
     pyro: { glowColor: "#ff6a1f", activeHaloColor: "#ff6a1f", activeHaloA: 0.3, sungColor: "#fff7ee", dotColor: "#ffd2a8", bgColor: "#140504", bgGray: 0.9, bgBright: 0.28 },
-    vortex: { glowColor: "#22cfae", activeHaloColor: "#22cfae", activeHaloA: 0.3, sungColor: "#f0fffb", dotColor: "#b9f7e8", bgColor: "#03110f", bgGray: 0.9, bgBright: 0.24 },
+    vortex: { glowColor: "#22cfae", activeHaloColor: "#22cfae", activeHaloA: 0.3, sungColor: "#f0fffb", dotColor: "#b9f7e8", bgColor: "#03110f", bgGray: 0.9, bgBright: 0.24, vigEdge: 0.25, vigWash: 0.6, upcomingOpacity: 0.55 },
     earth: { glowColor: "#c98a2b", activeHaloColor: "#c98a2b", activeHaloA: 0.3, sungColor: "#fffaf0", dotColor: "#f0d9a6", bgColor: "#0f0d07", bgGray: 0.9, bgBright: 0.3 },
   };
 
@@ -419,7 +419,7 @@
           ["classic", "Classic", "linear-gradient(145deg, #2b2e36, #1ed760)"],
           ["song", "Song colours", "conic-gradient(from 45deg, #ff5f8f, #ffb84d, #5fd38a, #4da3ff, #b06bff, #ff5f8f)"],
           ["glass", "Glass", "linear-gradient(135deg, #ffffffcc, #8fd0ff55 45%, #ffffff33 55%, #c9b6ff99)"],
-          ["electro", "Electro", "linear-gradient(145deg, #e3d1ff, #8a3dff 45%, #1b0b45)"],
+          ["electro", "Electro", "linear-gradient(100deg, #0061e0 35%, #a8ec1c 75%)"],
           ["hydro", "Hydro", "linear-gradient(145deg, #b5e6ff, #1f8fff 45%, #042a52)"],
           ["pyro", "Pyro", "linear-gradient(145deg, #ffd36b, #ff5a1f 45%, #4a0b05)"],
           ["vortex", "Vortex", "conic-gradient(from 200deg, #04211d, #22cfae, #04211d 45%, #7ff5dc, #04211d)"],
@@ -886,6 +886,7 @@
 
   function applyAllSettings() {
     for (const el of [overlayEl, modalEl]) if (el) el.dataset.ulTheme = S("theme");
+    if (overlayEl) drawThemeFx();
     Object.values(SETTING_DEFS).forEach(applySetting);
     placePanelActions();
   }
@@ -1495,7 +1496,7 @@
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="${fit}">${body}</svg>`)}")`;
   const between = (a, b) => a + Math.random() * (b - a);
 
-  function lightningSvg() {
+  function lightningSvg(wide, near, core) {
     let branches = "";
     const jag = (x, y, end, lean, depth) => {
       let d = `M${x.toFixed(1)} ${y.toFixed(1)}`;
@@ -1509,17 +1510,17 @@
     };
     const main = jag(150, -10, 760, between(-2, 2), 2);
     const stroke = (d, width, color, opacity) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-opacity="${opacity}" stroke-linejoin="round" stroke-linecap="round"/>`;
-    return themeSvg(300, 760, stroke(main, 26, "#7a2dff", 0.1) + stroke(main, 12, "#9b5cff", 0.22) + stroke(branches, 7, "#9b5cff", 0.18)
-      + stroke(branches, 1.3, "#dcc8ff", 0.8) + stroke(main, 3, "#f6efff", 1), "xMidYMin meet");
+    return themeSvg(300, 760, stroke(main, 26, wide, 0.12) + stroke(main, 12, near, 0.26) + stroke(branches, 7, near, 0.2)
+      + stroke(branches, 1.3, core, 0.85) + stroke(main, 3, core, 1), "xMidYMin meet");
   }
 
-  function waveSvg(color, height) {
-    let d = `M0 200V${height}`; // whole waves only, so the tile repeats without a seam
-    for (let x = 0; x <= 1200; x += 20) {
-      const a = (x / 1200) * 2 * Math.PI;
-      d += `L${x} ${(height + 16 * Math.sin(2 * a) + 8 * Math.sin(5 * a + 1)).toFixed(1)}`;
+  function bubbleSvg(count, size) {
+    let dots = "";
+    for (let i = 0; i < count; i++) {
+      const r = between(0.35, 1) * size;
+      dots += `<g transform="translate(${between(20, 880).toFixed()} ${between(20, 880).toFixed()})" opacity="${between(0.35, 0.9).toFixed(2)}"><circle r="${r.toFixed(1)}" fill="url(#b)"/><circle cx="${(-r * 0.35).toFixed(1)}" cy="${(-r * 0.4).toFixed(1)}" r="${(r * 0.16).toFixed(1)}" fill="#ffffff" opacity=".8"/></g>`;
     }
-    return themeSvg(1200, 200, `<linearGradient id="g" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".5"/><stop offset="1" stop-color="${color}" stop-opacity=".08"/></linearGradient><path fill="url(#g)" d="${d}V200Z"/>`);
+    return themeSvg(900, 900, `<radialGradient id="b"><stop offset=".55" stop-color="#9fe4ff" stop-opacity=".03"/><stop offset=".88" stop-color="#b9ecff" stop-opacity=".3"/><stop offset="1" stop-color="#d9f6ff" stop-opacity="0"/></radialGradient>${dots}`);
   }
 
   function emberSvg(count, size) {
@@ -1532,18 +1533,110 @@
     return themeSvg(900, 900, glow + dots);
   }
 
-  function spiralSvg(arms, width, opacity) {
-    let paths = "";
-    for (let arm = 0; arm < arms; arm++) {
-      const edge = (offset) => Array.from({ length: 70 }, (_, i) => {
-        const turn = i * 0.13;
-        const r = 14 * Math.exp(turn * 0.4);
-        const a = turn + offset + (arm * 2 * Math.PI) / arms;
-        return `${(500 + r * Math.cos(a)).toFixed(1)} ${(500 + r * Math.sin(a)).toFixed(1)}`;
-      });
-      paths += `<path d="M${[...edge(0), ...edge(width).reverse()].join("L")}Z"/>`;
+  // Hydro and Vortex are painted on canvases, once, when the theme is chosen; CSS then only moves them.
+  function paint(className, width, height, draw) {
+    const canvas = Object.assign(document.createElement("canvas"), { className, width, height });
+    draw(canvas.getContext("2d"), width, height);
+    return canvas;
+  }
+
+  // One seamless tile of sunlight rippling through water.
+  function causticTile(size) {
+    return paint("", size, size, (ctx) => {
+      const image = ctx.createImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const px = (x / size) * 2 * Math.PI - 250;
+          const py = (y / size) * 2 * Math.PI - 250;
+          let [ix, iy, c] = [px, py, 1];
+          for (let n = 1; n <= 5; n++) {
+            const t = 11.5 * (1 - 3.5 / n);
+            [ix, iy] = [px + Math.cos(t - ix) + Math.sin(t + iy), py + Math.sin(t - iy) + Math.cos(t + ix)];
+            c += 1 / Math.hypot((px * 0.005) / Math.sin(ix + t), (py * 0.005) / Math.cos(iy + t));
+          }
+          const light = Math.min(1, Math.abs(1.17 - (c / 5) ** 1.4) ** 8);
+          image.data.set([150 + 105 * light, 225 + 30 * light, 255, 255 * light], (y * size + x) * 4);
+        }
+      }
+      ctx.putImageData(image, 0, 0);
+    });
+  }
+
+  function hydroFx() {
+    const tile = causticTile(320);
+    const surface = settingsEl("div", "ul-hydro-surface");
+    for (const className of ["ul-hydro-light", "ul-hydro-light far"]) {
+      surface.appendChild(paint(className, 1280, 1280, (ctx, w, h) => {
+        ctx.fillStyle = ctx.createPattern(tile, "repeat");
+        ctx.fillRect(0, 0, w, h);
+      }));
     }
-    return themeSvg(1000, 1000, `<radialGradient id="g" gradientUnits="userSpaceOnUse" cx="500" cy="500" r="500"><stop offset=".03" stop-color="#d9fff6" stop-opacity="0"/><stop offset=".16" stop-color="#8ff7e0" stop-opacity="${opacity}"/><stop offset=".6" stop-color="#1fb89a" stop-opacity="${opacity * 0.6}"/><stop offset="1" stop-color="#0b6b5b" stop-opacity="0"/></radialGradient><g fill="url(#g)">${paths}</g>`);
+    // Small on purpose: stretched over the window it turns soft.
+    const rays = paint("ul-hydro-rays", 240, 150, (ctx) => {
+      ctx.filter = "blur(4px)";
+      for (let i = 0; i < 13; i++) {
+        const x = 20 + i * 18 + between(-7, 7);
+        const width = between(3, 13);
+        const light = ctx.createLinearGradient(0, 0, 0, 150);
+        light.addColorStop(0, `rgba(190, 238, 255, ${between(0.12, 0.42).toFixed(2)})`);
+        light.addColorStop(between(0.6, 1), "rgba(120, 210, 255, 0)");
+        ctx.fillStyle = light;
+        ctx.beginPath();
+        const lean = (x - 140) * 0.7;
+        [[x, -8], [x + width, -8], [x + width * 2.4 + lean, 158], [x - width + lean, 158]].forEach(([a, b]) => ctx.lineTo(a, b));
+        ctx.fill();
+      }
+    });
+    return [rays, surface];
+  }
+
+  // A ring of the whirlpool: thin streaks that follow the same spiral, thicker along three arms.
+  function whirlRing(className, size, from, to, count) {
+    return paint(className, size, size, (ctx) => {
+      const pull = 0.3;
+      ctx.translate(size / 2, size / 2);
+      ctx.globalCompositeOperation = "lighter";
+      for (let i = 0; i < count; i++) {
+        const start = from + (to - from) * Math.sqrt(Math.random());
+        const angle = between(0, 2 * Math.PI);
+        const arm = (0.5 + 0.5 * Math.cos(3 * (angle - Math.log(start) / pull))) ** 2;
+        const strength = (0.12 + 0.88 * arm) * between(0.35, 1);
+        const length = between(0.25, 1.1);
+        const width = between(0.6, 3.4) * (0.5 + start);
+        const near = Math.max(0, 1 - start * 1.5); // white-hot inside, deep teal outside
+        ctx.strokeStyle = `rgb(${24 + 206 * near}, ${178 + 77 * near}, ${166 + 80 * near})`;
+        for (let step = 0; step < 16; step++) {
+          const at = (t) => {
+            const r = Math.min(1, start * Math.exp(pull * length * t)) * (size / 2);
+            return [r * Math.cos(angle + length * t), r * Math.sin(angle + length * t)];
+          };
+          const edge = Math.min(1, (1 - Math.hypot(...at(step / 16)) / (size / 2)) * 4);
+          ctx.globalAlpha = strength * Math.sin((Math.PI * (step + 0.5)) / 16) * Math.max(0, edge);
+          ctx.lineWidth = width;
+          ctx.beginPath();
+          ctx.moveTo(...at(step / 16));
+          ctx.lineTo(...at((step + 1) / 16));
+          ctx.stroke();
+        }
+      }
+    });
+  }
+
+  function vortexFx() {
+    const disc = settingsEl("div", "ul-whirl");
+    disc.append(
+      whirlRing("ul-whirl-ring outer", 1600, 0.3, 0.98, 1500),
+      whirlRing("ul-whirl-ring middle", 1200, 0.2, 0.9, 900),
+      whirlRing("ul-whirl-ring inner", 900, 0.16, 0.85, 600),
+      settingsEl("div", "ul-whirl-eye"));
+    return [disc];
+  }
+
+  function drawThemeFx() {
+    const fx = overlayEl.querySelector(".ul-theme-fx");
+    if (fx.dataset.drawn === S("theme")) return;
+    fx.dataset.drawn = S("theme");
+    fx.replaceChildren(...({ hydro: hydroFx, vortex: vortexFx }[S("theme")]?.() || []));
   }
 
   function ridgeSvg(color, light, rough) {
@@ -1685,7 +1778,7 @@
 
       [data-ul-theme="song"] { --ul-accent: var(--ul-song-1, #1ed760); }
       [data-ul-theme="glass"] { --ul-accent: #8fd0ff; }
-      [data-ul-theme="electro"] { --ul-accent: #b78bff; }
+      [data-ul-theme="electro"] { --ul-accent: #a8ec1c; } /* UBAR green, with UBAR blue #0061e0 below */
       [data-ul-theme="hydro"] { --ul-accent: #45b6ff; }
       [data-ul-theme="pyro"] { --ul-accent: #ff8a3d; }
       [data-ul-theme="vortex"] { --ul-accent: #3fe0c0; }
@@ -1723,10 +1816,7 @@
         border-radius: 28px;
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 1px 0 0 rgba(255, 255, 255, 0.16), 0 30px 70px -28px rgba(0, 0, 0, 0.6);
       }
-      [data-ul-theme="glass"] .ul-track-panel {
-        backdrop-filter: blur(24px) saturate(1.4);
-      }
-      /* No blur of its own here: the words move every frame, and the art behind is already soft. */
+      /* No backdrop blur on these two: it would be redrawn on every beat and word, and the art behind is already soft. */
       [data-ul-theme="glass"] .ul-lyrics-scroll {
         box-sizing: border-box;
         padding-left: 40px;
@@ -1739,10 +1829,16 @@
         border-color: rgba(255, 255, 255, 0.28);
       }
 
+      [data-ul-theme="electro"] .ul-track-panel {
+        background: linear-gradient(120deg, rgba(0, 97, 224, 0.42), rgba(0, 97, 224, 0.14) 60%, rgba(168, 236, 28, 0.12));
+      }
+      [data-ul-theme="electro"] :is(.ul-set-card, .ul-menu) {
+        background: linear-gradient(180deg, #10284a, #0a1626);
+      }
       [data-ul-theme="electro"] .ul-theme-fx {
         background:
-          radial-gradient(60vmax 40vmax at 78% -6%, rgba(138, 61, 255, 0.75), transparent),
-          radial-gradient(60vmax 50vmax at 4% 108%, rgba(68, 40, 220, 0.65), transparent);
+          radial-gradient(56vmax 60vmax at 106% 24%, rgba(168, 236, 28, 0.95), rgba(140, 220, 20, 0.34) 45%, transparent),
+          radial-gradient(85vmax 75vmax at -4% 78%, rgba(0, 97, 224, 0.95), rgba(0, 73, 173, 0.4) 50%, transparent);
       }
       [data-ul-theme="electro"] .ul-theme-fx::before,
       [data-ul-theme="electro"] .ul-theme-fx::after {
@@ -1750,14 +1846,14 @@
         inset: 0 auto auto 66%;
         width: 34vw;
         height: 86vh;
-        background: ${lightningSvg()} center top / contain no-repeat;
+        background: ${lightningSvg("#6fae00", "#a8ec1c", "#f4ffd9")} center top / contain no-repeat;
         opacity: 0.3;
         animation: ul-strike 11s linear infinite;
       }
       [data-ul-theme="electro"] .ul-theme-fx::after {
         left: 26%;
         height: 62vh;
-        background-image: ${lightningSvg()};
+        background-image: ${lightningSvg("#0061e0", "#2b82ff", "#dcebff")};
         animation-duration: 17s;
         animation-delay: -6s;
       }
@@ -1771,28 +1867,66 @@
 
       [data-ul-theme="hydro"] .ul-theme-fx {
         background:
-          radial-gradient(80vmax 50vmax at 60% -14%, rgba(120, 214, 255, 0.42), transparent),
-          repeating-conic-gradient(from 140deg at 58% -30%, rgba(150, 225, 255, 0.07) 0deg 3deg, transparent 6deg 11deg),
-          linear-gradient(180deg, rgba(10, 90, 170, 0.35), rgba(2, 30, 72, 0.55));
+          radial-gradient(75vmax 46vmax at 60% -12%, rgba(120, 222, 255, 0.75), rgba(30, 140, 220, 0.4) 45%, transparent),
+          linear-gradient(180deg, rgba(8, 104, 176, 0.75), rgba(3, 52, 110, 0.72) 45%, rgba(1, 12, 34, 0.88));
+      }
+      /* The water's surface, seen from below: a flat sheet tilted away overhead. */
+      .ul-hydro-surface {
+        position: absolute;
+        top: 0;
+        left: -100%;
+        width: 300%;
+        height: 110vh;
+        overflow: hidden;
+        transform-origin: 50% 0;
+        transform: perspective(70vh) rotateX(-56deg);
+        mask-image: linear-gradient(180deg, #000 10%, transparent 92%);
+      }
+      .ul-hydro-light {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 240vmax;
+        height: 240vmax;
+        opacity: 0.5;
+        animation: ul-ripple 46s linear infinite;
+        will-change: transform;
+      }
+      .ul-hydro-light.far {
+        width: 340vmax;
+        height: 340vmax;
+        opacity: 0.34;
+        animation-duration: 67s;
+        animation-direction: reverse;
+      }
+      @keyframes ul-ripple {
+        to { transform: translate(-25%, -25%); } /* one tile */
+      }
+      .ul-hydro-rays {
+        position: absolute;
+        inset: 0 -10%;
+        width: 120%;
+        height: 100%;
+        transform-origin: 60% 0;
+        animation: ul-sway 13s ease-in-out infinite alternate;
+        will-change: transform, opacity;
+      }
+      @keyframes ul-sway {
+        from { transform: skewX(-4deg); opacity: 0.55; }
+        to { transform: skewX(5deg); opacity: 1; }
       }
       [data-ul-theme="hydro"] .ul-theme-fx::before,
       [data-ul-theme="hydro"] .ul-theme-fx::after {
         content: "";
-        inset: auto auto 0 0;
-        width: 200%;
-        height: 38vh;
-        background: ${waveSvg("#1c7fe0", 60)} 0 0 / 50% 100%;
-        animation: ul-swell 34s linear infinite;
+        inset: 0 0 -900px;
+        background: ${bubbleSvg(16, 5)} 0 0 / 900px 900px;
+        animation: ul-embers 38s linear infinite;
         will-change: transform;
       }
       [data-ul-theme="hydro"] .ul-theme-fx::after {
-        height: 25vh;
-        background-image: ${waveSvg("#5cc8ff", 50)};
+        background-image: ${bubbleSvg(5, 13)};
+        background-position: 340px 0;
         animation-duration: 21s;
-        animation-direction: reverse;
-      }
-      @keyframes ul-swell {
-        to { transform: translateX(-50%); }
       }
 
       [data-ul-theme="pyro"] .ul-theme-fx {
@@ -1818,25 +1952,46 @@
       }
 
       [data-ul-theme="vortex"] .ul-theme-fx {
-        background: radial-gradient(75vmax 75vmax at 64% 50%, rgba(3, 12, 11, 0.7), rgba(18, 130, 110, 0.36) 30%, transparent 75%);
+        background:
+          radial-gradient(26vmax 17vmax at 64% 54%, rgba(120, 255, 226, 0.5), transparent),
+          radial-gradient(78vmax 46vmax at 64% 54%, rgba(28, 200, 172, 0.55), rgba(8, 104, 108, 0.36) 45%, transparent),
+          linear-gradient(200deg, rgba(3, 34, 44, 0.7), rgba(1, 12, 16, 0.8));
       }
-      [data-ul-theme="vortex"] .ul-theme-fx::before,
-      [data-ul-theme="vortex"] .ul-theme-fx::after {
-        content: "";
-        inset: 50% auto auto 64%;
-        width: 130vmax;
-        height: 130vmax;
-        margin: -65vmax 0 0 -65vmax;
-        background: ${spiralSvg(5, 0.55, 0.22)} center / 100% 100% no-repeat;
-        animation: ul-spin 110s linear infinite reverse;
+      /* A whirlpool lying back at an angle; its rings turn faster towards the eye. */
+      .ul-whirl {
+        position: absolute;
+        top: 54%;
+        left: 64%;
+        width: 150vmax;
+        height: 150vmax;
+        margin: -75vmax 0 0 -75vmax;
+        transform: perspective(150vmax) rotateX(52deg) rotateY(-8deg);
+      }
+      .ul-whirl-ring {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        animation: ul-spin 150s linear infinite reverse;
         will-change: transform;
       }
-      [data-ul-theme="vortex"] .ul-theme-fx::after {
-        width: 80vmax;
-        height: 80vmax;
-        margin: -40vmax 0 0 -40vmax;
-        background-image: ${spiralSvg(3, 0.3, 0.32)};
-        animation-duration: 55s;
+      .ul-whirl-ring.middle {
+        inset: 24%;
+        width: 52%;
+        height: 52%;
+        animation-duration: 64s;
+      }
+      .ul-whirl-ring.inner {
+        inset: 38%;
+        width: 24%;
+        height: 24%;
+        animation-duration: 24s;
+      }
+      .ul-whirl-eye {
+        position: absolute;
+        inset: 45%;
+        border-radius: 50%;
+        background: radial-gradient(closest-side, #010807 22%, rgba(1, 10, 9, 0.75) 42%, rgba(190, 255, 242, 0.5) 58%, transparent);
       }
       @keyframes ul-spin {
         to { transform: rotate(360deg); }
@@ -1865,6 +2020,7 @@
         animation: none;
       }
       @media (prefers-reduced-motion: reduce) {
+        .ul-theme-fx *,
         .ul-theme-fx::before,
         .ul-theme-fx::after { animation: none !important; }
       }
@@ -2056,6 +2212,11 @@
       #ul-settings-modal :is(button, input, textarea):focus-visible {
         outline: 2px solid var(--ul-accent);
         outline-offset: 2px;
+      }
+
+      /* Spotify underlines every text field. */
+      :is(#upgraded-lyrics-overlay, #ul-settings-modal) input:not(:focus, [type="color"]) {
+        border-color: transparent !important;
       }
 
       .ul-controls {

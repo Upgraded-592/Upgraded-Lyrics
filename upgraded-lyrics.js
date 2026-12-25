@@ -12,8 +12,7 @@
     !window.Spicetify ||
     !Spicetify.Player ||
     !Spicetify.Platform ||
-    !Spicetify.Playbar ||
-    !Spicetify.showNotification
+    !Spicetify.Playbar
   ) {
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
@@ -1028,7 +1027,7 @@
       area.value = exportSettingsJson();
       try {
         await navigator.clipboard.writeText(area.value);
-        Spicetify.showNotification("Settings copied");
+        Spicetify.showNotification?.("Settings copied");
       } catch (_) {
         area.select(); // clipboard blocked: leave it selected for Ctrl+C
       }
@@ -1037,10 +1036,10 @@
     applyBtn.addEventListener("click", () => {
       try {
         const n = importSettingsJson(area.value);
-        Spicetify.showNotification(`Applied ${n} settings`);
+        Spicetify.showNotification?.(`Applied ${n} settings`);
         area.value = exportSettingsJson();
       } catch (_) {
-        Spicetify.showNotification("That text isn't valid settings JSON", true);
+        Spicetify.showNotification?.("That text isn't valid settings JSON", true);
       }
     });
     const resetBtn = settingsEl("button", "ul-btn ul-set-danger", "Reset everything");
@@ -1048,7 +1047,7 @@
     resetBtn.addEventListener("click", () => {
       resetSettings(SETTINGS_TREE);
       area.value = exportSettingsJson();
-      Spicetify.showNotification("Settings reset to defaults");
+      Spicetify.showNotification?.("Settings reset to defaults");
     });
     actions.append(copyBtn, applyBtn, resetBtn);
     page.append(area, actions);

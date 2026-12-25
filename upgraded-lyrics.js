@@ -382,6 +382,19 @@
     // corrupt store: start from defaults
   }
 
+  // A theme is a set of setting defaults (anything the user changed still wins) plus the styles under
+  // [data-ul-theme]. "song" is filled from each cover by tintFromCover.
+  const THEMES = {
+    classic: {},
+    song: {},
+    glass: { glowColor: "#8fd0ff", activeHaloColor: "#8fd0ff", bgColor: "#10141c", bgBlur: 30, bgBright: 0.72, bgSat: 1.5, vigEdge: 0.3, vigWash: 0.8 },
+    electro: { glowColor: "#a86bff", activeHaloColor: "#a86bff", activeHaloA: 0.3, sungColor: "#fbf7ff", dotColor: "#e3d1ff", bgColor: "#0a0618", bgGray: 0.9, bgBright: 0.28 },
+    hydro: { glowColor: "#2f9dff", activeHaloColor: "#2f9dff", activeHaloA: 0.3, sungColor: "#f2faff", dotColor: "#c4e8ff", bgColor: "#03121f", bgGray: 0.9, bgBright: 0.28 },
+    pyro: { glowColor: "#ff6a1f", activeHaloColor: "#ff6a1f", activeHaloA: 0.3, sungColor: "#fff7ee", dotColor: "#ffd2a8", bgColor: "#140504", bgGray: 0.9, bgBright: 0.28 },
+    vortex: { glowColor: "#22cfae", activeHaloColor: "#22cfae", activeHaloA: 0.3, sungColor: "#f0fffb", dotColor: "#b9f7e8", bgColor: "#03110f", bgGray: 0.9, bgBright: 0.24 },
+    earth: { glowColor: "#c98a2b", activeHaloColor: "#c98a2b", activeHaloA: 0.3, sungColor: "#fffaf0", dotColor: "#f0d9a6", bgColor: "#0f0d07", bgGray: 0.9, bgBright: 0.3 },
+  };
+
   const SETTINGS_TREE = (() => {
     const range = (id, label, def, min, max, step, o = {}) => ({ id, type: "range", label, default: def, min, max, step, ...o });
     const toggle = (id, label, def, o = {}) => ({ id, type: "toggle", label, default: def, ...o });
@@ -402,6 +415,22 @@
     return section("Settings", "", [
       section("Quick settings", "Timing, beat, source and the other settings you change most.", [], { custom: "quick" }),
       section("Appearance", "How lyrics, background and panels look.", [
+        select("theme", "Theme", "classic", [
+          ["classic", "Classic", "linear-gradient(145deg, #2b2e36, #1ed760)"],
+          ["song", "Song colours", "conic-gradient(from 45deg, #ff5f8f, #ffb84d, #5fd38a, #4da3ff, #b06bff, #ff5f8f)"],
+          ["glass", "Glass", "linear-gradient(135deg, #ffffffcc, #8fd0ff55 45%, #ffffff33 55%, #c9b6ff99)"],
+          ["electro", "Electro", "linear-gradient(145deg, #e3d1ff, #8a3dff 45%, #1b0b45)"],
+          ["hydro", "Hydro", "linear-gradient(145deg, #b5e6ff, #1f8fff 45%, #042a52)"],
+          ["pyro", "Pyro", "linear-gradient(145deg, #ffd36b, #ff5a1f 45%, #4a0b05)"],
+          ["vortex", "Vortex", "conic-gradient(from 200deg, #04211d, #22cfae, #04211d 45%, #7ff5dc, #04211d)"],
+          ["earth", "Earth", "linear-gradient(180deg, #e0b260 35%, #6d7a35 36% 62%, #3a2a16 63%)"],
+        ], {
+          desc: "Colours and background. Settings you changed yourself stay as they are.",
+          onChange: () => {
+            applyAllSettings();
+            tintFromCover(getTrackInfo());
+          },
+        }),
         section("Lyrics", "Text and line styling.", [
           section("Text", "Font and spacing of every lyric line.", [
             range("fontSize", "Font size", 0, 0, 80, 1, {
@@ -832,11 +861,15 @@
     else settingsValues[id] = sanitizeSetting(def, settingsValues[id]);
   }
 
+  // What a setting is when the user hasn't changed it: the theme's value, or else the built-in one.
+  const themeNow = () => THEMES[settingsValues.theme] || {};
+  const defaultOf = (def) => themeNow()[def.id] ?? def.default;
+
   // Current value of a setting (its default when unset).
   function S(id) {
     const def = SETTING_DEFS[id];
     if (def.get) return def.get();
-    return id in settingsValues ? settingsValues[id] : def.default;
+    return id in settingsValues ? settingsValues[id] : defaultOf(def);
   }
 
   function applySetting(def) {
@@ -852,13 +885,76 @@
   }
 
   function applyAllSettings() {
+    for (const el of [overlayEl, modalEl]) if (el) el.dataset.ulTheme = S("theme");
     Object.values(SETTING_DEFS).forEach(applySetting);
     placePanelActions();
   }
 
+  // "Song colours" theme: takes the cover's strongest colour, and a second one far enough from it.
+  async function tintFromCover(track) {
+    if (S("theme") !== "song" || !track?.cover) return;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.src = track.cover.replace("spotify:image:", "https://i.scdn.co/image/");
+    const ctx = Object.assign(document.createElement("canvas"), { width: 24, height: 24 }).getContext("2d");
+    try {
+      await img.decode();
+      ctx.drawImage(img, 0, 0, 24, 24);
+      THEMES.song = songTheme(ctx.getImageData(0, 0, 24, 24).data, (hsl) => {
+        ctx.fillStyle = hsl;
+        return ctx.fillStyle; // as #rrggbb
+      });
+    } catch (err) {
+      console.warn("[Upgraded Lyrics] Couldn't read the cover's colours:", err);
+      THEMES.song = {};
+    }
+    if (S("theme") !== "song" || getTrackInfo()?.uri !== track.uri) return;
+    for (const el of [overlayEl, modalEl]) {
+      el.style.setProperty("--ul-song-1", THEMES.song.glowColor || "");
+      el.style.setProperty("--ul-song-2", THEMES.song.second || "");
+    }
+    applyAllSettings();
+  }
+
+  function songTheme(pixels, toHex) {
+    const hues = Array.from({ length: 12 }, () => ({ weight: 0, hue: 0, sat: 0 })); // 30 degrees each
+    for (let i = 0; i < pixels.length; i += 4) {
+      const [r, g, b] = [pixels[i] / 255, pixels[i + 1] / 255, pixels[i + 2] / 255];
+      const max = Math.max(r, g, b);
+      const chroma = max - Math.min(r, g, b);
+      if (chroma < 0.08) continue; // grey
+      const hue = 60 * (max === r ? ((g - b) / chroma + 6) % 6 : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4);
+      const bin = hues[Math.floor(hue / 30) % 12];
+      bin.weight += chroma;
+      bin.hue += hue * chroma;
+      bin.sat += chroma * chroma;
+    }
+    const apart = (a, b) => Math.min((a - b + 12) % 12, (b - a + 12) % 12);
+    const order = hues.map((_, i) => i).sort((a, b) => hues[b].weight - hues[a].weight);
+    const first = hues[order[0]];
+    if (first.weight < 3) { // a black and white cover
+      return { glowColor: "#c9d1db", second: "#7d8896", activeHaloColor: "#c9d1db", bgColor: "#0c0d10" };
+    }
+    const second = hues[order.find((i) => apart(i, order[0]) > 1 && hues[i].weight > first.weight * 0.08)];
+    const hue = Math.round(first.hue / first.weight);
+    const hue2 = second ? Math.round(second.hue / second.weight) : (hue + 40) % 360;
+    const sat = Math.round(Math.min(95, 60 + (first.sat / first.weight) * 45));
+    return {
+      glowColor: toHex(`hsl(${hue}, ${sat}%, 66%)`),
+      second: toHex(`hsl(${hue2}, ${sat}%, 58%)`),
+      activeHaloColor: toHex(`hsl(${hue}, ${sat}%, 66%)`),
+      activeHaloA: 0.3,
+      sungColor: toHex(`hsl(${hue}, 100%, 97%)`),
+      dotColor: toHex(`hsl(${hue}, 90%, 86%)`),
+      bgColor: toHex(`hsl(${hue}, 45%, 6%)`),
+      bgSat: 2.1,
+      bgBright: 0.55,
+    };
+  }
+
   // Settings and Refresh live in the track panel; with the panel hidden they go to the top bar.
   function placePanelActions() {
-    const actions = overlayEl?.querySelector(".ul-panel-actions");
+    const actions = overlayEl?.querySelector("#ul-open-settings")?.parentElement; // "Edit song" has rows of the same class
     if (!actions) return;
     if (S("showPanel")) overlayEl.querySelector(".ul-track-panel").appendChild(actions);
     else overlayEl.querySelector(".ul-actions").prepend(actions);
@@ -892,7 +988,7 @@
     if (def.set) {
       def.set(v);
     } else {
-      if (v === def.default) delete settingsValues[id];
+      if (v === defaultOf(def)) delete settingsValues[id];
       else settingsValues[id] = v;
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settingsValues));
     }
@@ -902,13 +998,14 @@
   }
 
   function resetSettings(node) {
-    leavesOf(node).filter((d) => !d.keepOnReset).forEach((d) => setSetting(d.id, d.default));
+    leavesOf(node).filter((d) => !d.keepOnReset).forEach((d) => setSetting(d.id, defaultOf(d)));
   }
 
   function exportSettingsJson() {
     const out = {};
     Object.values(SETTING_DEFS).forEach((d) => {
-      if (!d.noExport) out[d.id] = S(d.id);
+      // A theme's own values come with the theme.
+      if (!d.noExport && (d.id in settingsValues || !(d.id in themeNow()))) out[d.id] = S(d.id);
     });
     return JSON.stringify({ app: "upgraded-lyrics", version: 1, settings: out }, null, 2);
   }
@@ -947,6 +1044,75 @@
     return el;
   }
 
+  // The app's own dropdown: a browser select list can't be styled. Returns the menu, to place in the page near its button.
+  // getItems gives [{ value, label, cover }] (cover: a CSS background), or a promise of it; getCurrent (optional) gives the value to tick.
+  function buildMenu(button, getItems, onPick, getCurrent) {
+    const menu = Object.assign(settingsEl("div", "ul-menu"), { popover: "auto", tabIndex: -1 });
+    menu.setAttribute("role", "menu");
+    button.setAttribute("aria-haspopup", "menu");
+    button.popoverTargetElement = menu; // opens and closes it
+    const wheelAway = (e) => menu.contains(e.target) || menu.hidePopover();
+    menu.addEventListener("beforetoggle", (e) => {
+      if (e.newState === "open") menu.style.visibility = "hidden"; // until it is filled and placed
+    });
+    menu.addEventListener("toggle", async (e) => {
+      if (e.newState !== "open") return window.removeEventListener("wheel", wheelAway);
+      window.addEventListener("wheel", wheelAway, { passive: true });
+      const items = await getItems();
+      menu.replaceChildren(...items.map((item) => {
+        const row = settingsEl("button", "ul-menu-item");
+        if (item.cover !== undefined) row.appendChild(settingsEl("span", "ul-menu-cover")).style.backgroundImage = item.cover;
+        row.appendChild(settingsEl("span", "ul-menu-label", item.label));
+        row.setAttribute("role", getCurrent ? "menuitemradio" : "menuitem");
+        if (getCurrent) row.setAttribute("aria-checked", item.value === getCurrent());
+        row.addEventListener("click", () => {
+          menu.hidePopover();
+          onPick(item);
+        });
+        return row;
+      }));
+      if (!items.length) menu.appendChild(settingsEl("div", "ul-menu-empty", "Nothing to choose from yet."));
+
+      const b = button.getBoundingClientRect();
+      const below = innerHeight - b.bottom - 16;
+      const above = b.top - 16;
+      menu.style.minWidth = `${b.width}px`;
+      menu.style.maxHeight = `${Math.min(420, Math.max(below, above))}px`;
+      menu.style.top = `${menu.offsetHeight <= below ? b.bottom + 8 : b.top - 8 - menu.offsetHeight}px`;
+      menu.style.left = `${Math.max(8, Math.min(b.left, innerWidth - menu.offsetWidth - 8))}px`;
+      menu.style.visibility = "";
+      (menu.querySelector('[aria-checked="true"]') || menu.firstElementChild).focus();
+      if (!menu.contains(document.activeElement)) menu.focus();
+    });
+    menu.addEventListener("keydown", (e) => {
+      e.stopPropagation(); // Escape closes only the menu, and arrows don't seek the song
+      const rows = [...menu.querySelectorAll(".ul-menu-item")];
+      const at = rows.indexOf(document.activeElement);
+      const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      rows.at(to % rows.length)?.focus();
+    });
+    return menu;
+  }
+
+  // A settings dropdown: el goes in the row, show() displays a value.
+  function buildSelect(label, options, onPick) {
+    const button = settingsEl("button", "ul-set-select");
+    const text = button.appendChild(settingsEl("span", "ul-menu-label"));
+    let current;
+    const show = (value) => {
+      current = value;
+      text.textContent = options.find((o) => o.value === value)?.label ?? value;
+      button.setAttribute("aria-label", `${label}: ${text.textContent}`);
+    };
+    const menu = buildMenu(button, () => options, ({ value }) => {
+      show(value);
+      onPick(value);
+    }, () => current);
+    return { el: [button, menu], show };
+  }
+
   function buildSettingControl(def, crumb) {
     const row = settingsEl("div", "ul-set-row");
     const label = settingsEl("div", "ul-set-label", def.label);
@@ -982,15 +1148,12 @@
         out.textContent = def.fmt ? def.fmt(cur) : String(cur);
       };
     } else if (def.type === "select") {
-      const sel = settingsEl("select", "ul-set-select");
-      sel.setAttribute("aria-label", def.label);
-      def.options.forEach(([val, lab]) => sel.appendChild(new Option(lab, val)));
-      sel.addEventListener("change", () => {
-        setSetting(def.id, sel.value);
+      const sel = buildSelect(def.label, def.options.map(([value, label, cover]) => ({ value: String(value), label, cover })), (value) => {
+        setSetting(def.id, value);
         refresh();
       });
-      ctl.appendChild(sel);
-      refreshControl = () => (sel.value = String(S(def.id)));
+      ctl.append(...sel.el);
+      refreshControl = () => sel.show(String(S(def.id)));
     } else if (def.type === "color") {
       const input = Object.assign(settingsEl("input", "ul-set-color"), { type: "color" });
       input.setAttribute("aria-label", def.label);
@@ -1021,14 +1184,14 @@
     resetBtn.title = "Reset to default";
     resetBtn.setAttribute("aria-label", `Reset ${def.label}`);
     resetBtn.addEventListener("click", () => {
-      setSetting(def.id, def.default);
+      setSetting(def.id, defaultOf(def));
       refresh();
     });
     ctl.appendChild(resetBtn);
 
     function refresh() {
       refreshControl();
-      resetBtn.style.visibility = S(def.id) === def.default ? "hidden" : "visible";
+      resetBtn.style.visibility = S(def.id) === defaultOf(def) ? "hidden" : "visible";
     }
     refresh();
     return row;
@@ -1081,6 +1244,7 @@
     ["dotsPulseMax", "Beat pulse", "Beat pulse size"],
     ["beatBg", "Background", "Background reacts to the beat"],
     ["beatBgStrength", "Background", "Background beat strength"],
+    ["theme", "Appearance"],
     ["fontSize", "Text"],
     ["bgVocals", "Background vocals"],
     ["mergeSyllables", "Words"],
@@ -1137,7 +1301,7 @@
         : state === "waiting" || state === "recording" ? "Automatic AI sync is listening while this song plays. Press Sync to time it now instead."
         : state === "failed" ? `Automatic AI sync stopped: ${auto.error} Press Sync to time it now instead.`
         : state === "done" ? "Done. The AI timing shows the next time this song plays."
-        : idle;
+        : auto ? idle : `${idle} With an NVIDIA graphics card, the helper in the README makes it faster.`;
     }
     showStatus();
     const timer = setInterval(() => (row.isConnected ? showStatus() : clearInterval(timer)), 3000);
@@ -1162,13 +1326,11 @@
       : "No lyrics loaded for this song yet."));
     const ctl = settingsEl("div", "ul-set-ctl");
     if (found.length) {
-      const sel = settingsEl("select", "ul-set-select");
-      sel.setAttribute("aria-label", "Source");
       const syncLabel = { syllable: "word sync", line: "line sync", static: "not synced" };
-      found.forEach((l, i) => sel.appendChild(new Option(`${l.provider || "Lyrics"}, ${syncLabel[l.type] || l.type}`, String(i))));
-      sel.value = String(Math.max(0, found.indexOf(currentLyrics)));
-      sel.addEventListener("change", () => pickLyricsSource(found[Number(sel.value)]));
-      ctl.appendChild(sel);
+      const options = found.map((l) => ({ value: l, label: `${l.provider || "Lyrics"}, ${syncLabel[l.type] || l.type}` }));
+      const sel = buildSelect("Source", options, pickLyricsSource);
+      sel.show(found.includes(currentLyrics) ? currentLyrics : found[0]);
+      ctl.append(...sel.el);
     }
     row.append(label, ctl);
     sourceGroup.appendChild(row);
@@ -1328,6 +1490,72 @@
   // ============================================================================
   // STYLES
   // ============================================================================
+  // Theme pictures, drawn once as SVG; a little different every time Spotify starts.
+  const themeSvg = (w, h, body, fit = "none") => `url("data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="${fit}">${body}</svg>`)}")`;
+  const between = (a, b) => a + Math.random() * (b - a);
+
+  function lightningSvg() {
+    let branches = "";
+    const jag = (x, y, end, lean, depth) => {
+      let d = `M${x.toFixed(1)} ${y.toFixed(1)}`;
+      while (y < end) {
+        y += between(8, 26);
+        x += between(-15, 15) + lean;
+        d += `L${x.toFixed(1)} ${y.toFixed(1)}`;
+        if (depth && Math.random() < 0.16) branches += jag(x, y, y + between(60, 200), between(-9, 9), depth - 1);
+      }
+      return d;
+    };
+    const main = jag(150, -10, 760, between(-2, 2), 2);
+    const stroke = (d, width, color, opacity) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-opacity="${opacity}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    return themeSvg(300, 760, stroke(main, 26, "#7a2dff", 0.1) + stroke(main, 12, "#9b5cff", 0.22) + stroke(branches, 7, "#9b5cff", 0.18)
+      + stroke(branches, 1.3, "#dcc8ff", 0.8) + stroke(main, 3, "#f6efff", 1), "xMidYMin meet");
+  }
+
+  function waveSvg(color, height) {
+    let d = `M0 200V${height}`; // whole waves only, so the tile repeats without a seam
+    for (let x = 0; x <= 1200; x += 20) {
+      const a = (x / 1200) * 2 * Math.PI;
+      d += `L${x} ${(height + 16 * Math.sin(2 * a) + 8 * Math.sin(5 * a + 1)).toFixed(1)}`;
+    }
+    return themeSvg(1200, 200, `<linearGradient id="g" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".5"/><stop offset="1" stop-color="${color}" stop-opacity=".08"/></linearGradient><path fill="url(#g)" d="${d}V200Z"/>`);
+  }
+
+  function emberSvg(count, size) {
+    let dots = "";
+    for (let i = 0; i < count; i++) {
+      const [x, y, r] = [between(20, 880), between(20, 880), between(0.5, 1) * size];
+      dots += `<circle cx="${x.toFixed()}" cy="${y.toFixed()}" r="${(r * 4).toFixed(1)}" fill="url(#e${i % 3})" opacity="${between(0.5, 1).toFixed(2)}"/>`;
+    }
+    const glow = ["#ffd27a", "#ff9a3d", "#ff5a1f"].map((c, i) => `<radialGradient id="e${i}"><stop stop-color="#fff3d6"/><stop offset=".2" stop-color="${c}"/><stop offset=".4" stop-color="${c}" stop-opacity=".28"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join("");
+    return themeSvg(900, 900, glow + dots);
+  }
+
+  function spiralSvg(arms, width, opacity) {
+    let paths = "";
+    for (let arm = 0; arm < arms; arm++) {
+      const edge = (offset) => Array.from({ length: 70 }, (_, i) => {
+        const turn = i * 0.13;
+        const r = 14 * Math.exp(turn * 0.4);
+        const a = turn + offset + (arm * 2 * Math.PI) / arms;
+        return `${(500 + r * Math.cos(a)).toFixed(1)} ${(500 + r * Math.sin(a)).toFixed(1)}`;
+      });
+      paths += `<path d="M${[...edge(0), ...edge(width).reverse()].join("L")}Z"/>`;
+    }
+    return themeSvg(1000, 1000, `<radialGradient id="g" gradientUnits="userSpaceOnUse" cx="500" cy="500" r="500"><stop offset=".03" stop-color="#d9fff6" stop-opacity="0"/><stop offset=".16" stop-color="#8ff7e0" stop-opacity="${opacity}"/><stop offset=".6" stop-color="#1fb89a" stop-opacity="${opacity * 0.6}"/><stop offset="1" stop-color="#0b6b5b" stop-opacity="0"/></radialGradient><g fill="url(#g)">${paths}</g>`);
+  }
+
+  function ridgeSvg(color, light, rough) {
+    const [p1, p2, p3] = [between(0, 6), between(0, 6), between(0, 6)];
+    let d = "M0 300";
+    for (let x = 0; x <= 1600; x += 16) {
+      const y = 110 + 48 * Math.sin(x / 260 + p1) + 24 * Math.sin(x / 97 + p2) + rough * Math.sin(x / 31 + p3) + between(-rough, rough) * 0.35;
+      d += `L${x} ${y.toFixed(1)}`;
+    }
+    return themeSvg(1600, 300, `<linearGradient id="g" x2="0" y2="1"><stop stop-color="${light}"/><stop offset=".7" stop-color="${color}"/></linearGradient><path fill="url(#g)" d="${d}L1600 300Z"/>`);
+  }
+
   const STYLE_ID = "upgraded-lyrics-styles";
   function injectStyles() {
     if (document.getElementById(STYLE_ID)) return;
@@ -1426,12 +1654,12 @@
 
       /* Product skin: layers lit from above. Raised = lighter top edge + drop shadow;
          recessed wells = inner shadow. Static gradients only (nothing re-blurs per frame). */
-      #upgraded-lyrics-overlay,
-      #ul-settings-modal {
+      :where(#upgraded-lyrics-overlay, #ul-settings-modal) {
         --ul-ink: #f4f7f5;
         --ul-ink-2: rgba(236, 242, 239, 0.64);
         --ul-accent: #1ed760;
         --ul-accent-deep: #169c46;
+        --ul-accent-hi: #3cea7e;
         --ul-edge: rgba(255, 255, 255, 0.1);
         --ul-raised: linear-gradient(180deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.05));
         --ul-raised-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.08));
@@ -1440,6 +1668,205 @@
         --ul-pressed-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35);
         --ul-well: rgba(0, 0, 0, 0.22);
         --ul-well-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.4), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+      }
+
+      /* Themes. Pictures sit between the art and the vignette and only move by transform or opacity. */
+      .ul-theme-fx,
+      .ul-theme-fx::before,
+      .ul-theme-fx::after {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .ul-theme-fx {
+        z-index: 0;
+        overflow: hidden;
+      }
+
+      [data-ul-theme="song"] { --ul-accent: var(--ul-song-1, #1ed760); }
+      [data-ul-theme="glass"] { --ul-accent: #8fd0ff; }
+      [data-ul-theme="electro"] { --ul-accent: #b78bff; }
+      [data-ul-theme="hydro"] { --ul-accent: #45b6ff; }
+      [data-ul-theme="pyro"] { --ul-accent: #ff8a3d; }
+      [data-ul-theme="vortex"] { --ul-accent: #3fe0c0; }
+      [data-ul-theme="earth"] { --ul-accent: #dba94a; }
+      [data-ul-theme]:where(:not([data-ul-theme="classic"])) {
+        --ul-accent-hi: color-mix(in srgb, var(--ul-accent), #ffffff 28%);
+        --ul-accent-deep: color-mix(in srgb, var(--ul-accent), #000000 30%);
+        --ul-edge: color-mix(in srgb, var(--ul-accent) 24%, rgba(255, 255, 255, 0.08));
+      }
+      [data-ul-theme]:where(:not([data-ul-theme="classic"])) .ul-track-panel {
+        background: linear-gradient(165deg, color-mix(in srgb, var(--ul-accent) 17%, transparent), color-mix(in srgb, var(--ul-accent) 4%, transparent) 60%);
+        border-color: var(--ul-edge);
+      }
+      [data-ul-theme]:where(:not([data-ul-theme="classic"])) :is(.ul-set-card, .ul-menu) {
+        background: linear-gradient(180deg, color-mix(in srgb, var(--ul-accent) 15%, #1e2026), color-mix(in srgb, var(--ul-accent) 5%, #131417));
+        border-color: var(--ul-edge);
+      }
+
+      [data-ul-theme="song"] .ul-theme-fx {
+        background:
+          radial-gradient(60vmax 50vmax at 88% 8%, color-mix(in srgb, var(--ul-song-2, transparent) 58%, transparent), transparent),
+          radial-gradient(70vmax 60vmax at 12% 96%, color-mix(in srgb, var(--ul-song-1, transparent) 52%, transparent), transparent);
+      }
+
+      [data-ul-theme="glass"] {
+        --ul-edge: rgba(255, 255, 255, 0.28);
+        --ul-raised: linear-gradient(160deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.1) 55%, rgba(255, 255, 255, 0.18));
+        --ul-raised-hover: linear-gradient(160deg, rgba(255, 255, 255, 0.46), rgba(255, 255, 255, 0.18) 55%, rgba(255, 255, 255, 0.28));
+        --ul-well: rgba(255, 255, 255, 0.1);
+        --ul-ink-2: rgba(244, 248, 255, 0.8);
+      }
+      [data-ul-theme="glass"] :is(.ul-track-panel, .ul-lyrics-scroll) {
+        background: linear-gradient(150deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.07) 38%, rgba(255, 255, 255, 0.04) 62%, rgba(255, 255, 255, 0.15));
+        border: 1px solid rgba(255, 255, 255, 0.26);
+        border-radius: 28px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 1px 0 0 rgba(255, 255, 255, 0.16), 0 30px 70px -28px rgba(0, 0, 0, 0.6);
+      }
+      [data-ul-theme="glass"] .ul-track-panel {
+        backdrop-filter: blur(24px) saturate(1.4);
+      }
+      /* No blur of its own here: the words move every frame, and the art behind is already soft. */
+      [data-ul-theme="glass"] .ul-lyrics-scroll {
+        box-sizing: border-box;
+        padding-left: 40px;
+        padding-right: 40px;
+        background-color: rgba(8, 12, 20, 0.22);
+      }
+      [data-ul-theme="glass"] :is(.ul-set-card, .ul-menu) {
+        background: linear-gradient(150deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.05) 45%, rgba(255, 255, 255, 0.1)), rgba(26, 32, 44, 0.72);
+        backdrop-filter: blur(28px) saturate(1.5);
+        border-color: rgba(255, 255, 255, 0.28);
+      }
+
+      [data-ul-theme="electro"] .ul-theme-fx {
+        background:
+          radial-gradient(60vmax 40vmax at 78% -6%, rgba(138, 61, 255, 0.75), transparent),
+          radial-gradient(60vmax 50vmax at 4% 108%, rgba(68, 40, 220, 0.65), transparent);
+      }
+      [data-ul-theme="electro"] .ul-theme-fx::before,
+      [data-ul-theme="electro"] .ul-theme-fx::after {
+        content: "";
+        inset: 0 auto auto 66%;
+        width: 34vw;
+        height: 86vh;
+        background: ${lightningSvg()} center top / contain no-repeat;
+        opacity: 0.3;
+        animation: ul-strike 11s linear infinite;
+      }
+      [data-ul-theme="electro"] .ul-theme-fx::after {
+        left: 26%;
+        height: 62vh;
+        background-image: ${lightningSvg()};
+        animation-duration: 17s;
+        animation-delay: -6s;
+      }
+      @keyframes ul-strike {
+        0%, 94% { opacity: 0.3; }
+        94.6% { opacity: 0.95; }
+        96% { opacity: 0.4; }
+        97% { opacity: 0.7; }
+        100% { opacity: 0.3; }
+      }
+
+      [data-ul-theme="hydro"] .ul-theme-fx {
+        background:
+          radial-gradient(80vmax 50vmax at 60% -14%, rgba(120, 214, 255, 0.42), transparent),
+          repeating-conic-gradient(from 140deg at 58% -30%, rgba(150, 225, 255, 0.07) 0deg 3deg, transparent 6deg 11deg),
+          linear-gradient(180deg, rgba(10, 90, 170, 0.35), rgba(2, 30, 72, 0.55));
+      }
+      [data-ul-theme="hydro"] .ul-theme-fx::before,
+      [data-ul-theme="hydro"] .ul-theme-fx::after {
+        content: "";
+        inset: auto auto 0 0;
+        width: 200%;
+        height: 38vh;
+        background: ${waveSvg("#1c7fe0", 60)} 0 0 / 50% 100%;
+        animation: ul-swell 34s linear infinite;
+        will-change: transform;
+      }
+      [data-ul-theme="hydro"] .ul-theme-fx::after {
+        height: 25vh;
+        background-image: ${waveSvg("#5cc8ff", 50)};
+        animation-duration: 21s;
+        animation-direction: reverse;
+      }
+      @keyframes ul-swell {
+        to { transform: translateX(-50%); }
+      }
+
+      [data-ul-theme="pyro"] .ul-theme-fx {
+        background:
+          radial-gradient(90vmax 42vmax at 50% 112%, rgba(255, 120, 30, 0.62), rgba(214, 40, 10, 0.3) 48%, transparent),
+          radial-gradient(50vmax 40vmax at 96% 0%, rgba(170, 24, 10, 0.4), transparent);
+      }
+      [data-ul-theme="pyro"] .ul-theme-fx::before,
+      [data-ul-theme="pyro"] .ul-theme-fx::after {
+        content: "";
+        inset: 0 0 -900px;
+        background: ${emberSvg(30, 2.4)} 0 0 / 900px 900px;
+        animation: ul-embers 30s linear infinite;
+        will-change: transform;
+      }
+      [data-ul-theme="pyro"] .ul-theme-fx::after {
+        background-image: ${emberSvg(10, 4.5)};
+        background-position: 300px 0;
+        animation-duration: 17s;
+      }
+      @keyframes ul-embers {
+        to { transform: translateY(-900px); }
+      }
+
+      [data-ul-theme="vortex"] .ul-theme-fx {
+        background: radial-gradient(75vmax 75vmax at 64% 50%, rgba(3, 12, 11, 0.7), rgba(18, 130, 110, 0.36) 30%, transparent 75%);
+      }
+      [data-ul-theme="vortex"] .ul-theme-fx::before,
+      [data-ul-theme="vortex"] .ul-theme-fx::after {
+        content: "";
+        inset: 50% auto auto 64%;
+        width: 130vmax;
+        height: 130vmax;
+        margin: -65vmax 0 0 -65vmax;
+        background: ${spiralSvg(5, 0.55, 0.22)} center / 100% 100% no-repeat;
+        animation: ul-spin 110s linear infinite reverse;
+        will-change: transform;
+      }
+      [data-ul-theme="vortex"] .ul-theme-fx::after {
+        width: 80vmax;
+        height: 80vmax;
+        margin: -40vmax 0 0 -40vmax;
+        background-image: ${spiralSvg(3, 0.3, 0.32)};
+        animation-duration: 55s;
+      }
+      @keyframes ul-spin {
+        to { transform: rotate(360deg); }
+      }
+
+      [data-ul-theme="earth"] .ul-theme-fx {
+        background:
+          radial-gradient(60vmax 46vmax at 80% 40%, rgba(255, 206, 120, 0.8), rgba(226, 138, 52, 0.42) 22%, rgba(150, 78, 30, 0.24) 55%, transparent),
+          linear-gradient(180deg, rgba(52, 34, 24, 0.55), rgba(140, 78, 34, 0.5));
+      }
+      [data-ul-theme="earth"] .ul-theme-fx::before,
+      [data-ul-theme="earth"] .ul-theme-fx::after {
+        content: "";
+        inset: auto 0 0;
+        height: 100%;
+        background:
+          ${ridgeSvg("#1f2712", "#56662f", 5)} bottom / 100% 34vh no-repeat,
+          ${ridgeSvg("#4d2f18", "#a86f38", 7)} bottom / 100% 48vh no-repeat;
+      }
+      [data-ul-theme="earth"] .ul-theme-fx::after {
+        background: ${ridgeSvg("#0c0e07", "#242b15", 4)} bottom / 100% 21vh no-repeat;
+      }
+
+      .ul-reduce-motion .ul-theme-fx::before,
+      .ul-reduce-motion .ul-theme-fx::after {
+        animation: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .ul-theme-fx::before,
+        .ul-theme-fx::after { animation: none !important; }
       }
 
       .ul-brand {
@@ -1465,9 +1892,9 @@
         display: grid;
         place-items: center;
         color: #04140a;
-        background: linear-gradient(145deg, #3cea7e, #13a048);
+        background: linear-gradient(145deg, var(--ul-accent-hi), var(--ul-accent-deep));
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.2),
-          0 6px 14px -6px rgba(30, 215, 96, 0.7);
+          0 6px 14px -6px color-mix(in srgb, var(--ul-accent) 70%, transparent);
       }
 
       .ul-brand-mark svg {
@@ -1595,6 +2022,7 @@
         appearance: none;
         height: 18px;
         margin: 0;
+        border: 0 !important; /* Spotify underlines every input */
         background: transparent;
         cursor: pointer;
       }
@@ -1624,8 +2052,8 @@
         transform: scale(1.15);
       }
 
-      #upgraded-lyrics-overlay :is(button, input, select, textarea):focus-visible,
-      #ul-settings-modal :is(button, input, select, textarea):focus-visible {
+      #upgraded-lyrics-overlay :is(button, input, textarea):focus-visible,
+      #ul-settings-modal :is(button, input, textarea):focus-visible {
         outline: 2px solid var(--ul-accent);
         outline-offset: 2px;
       }
@@ -1693,23 +2121,6 @@
         opacity: 0.4;
         cursor: default;
       }
-      /* The playlist list is a real select, laid invisibly over its button. */
-      .ul-ctrl-btn select {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        opacity: 0;
-        cursor: pointer;
-      }
-      .ul-ctrl-btn select option {
-        background: #1b1f1d;
-        color: #ffffff;
-      }
-      .ul-ctrl-btn:has(select:focus-visible) {
-        outline: 2px solid var(--ul-accent);
-        outline-offset: 2px;
-      }
-
       .ul-ctrl-btn svg {
         display: block;
         pointer-events: none;
@@ -1723,7 +2134,7 @@
       .ul-ctrl-btn.play:hover {
         background: radial-gradient(circle at 50% 28%, #ffffff, #eef2f0 72%);
         box-shadow: inset 0 1px 0 #ffffff, inset 0 -3px 6px rgba(0, 0, 0, 0.1),
-          0 2px 3px rgba(0, 0, 0, 0.35), 0 16px 30px -10px rgba(0, 0, 0, 0.6), 0 0 0 6px rgba(30, 215, 96, 0.14);
+          0 2px 3px rgba(0, 0, 0, 0.35), 0 16px 30px -10px rgba(0, 0, 0, 0.6), 0 0 0 6px color-mix(in srgb, var(--ul-accent) 14%, transparent);
       }
 
       .ul-btn {
@@ -2260,7 +2671,7 @@
       .ul-set-text:focus,
       .ul-set-json:focus,
       .ul-set-select:focus {
-        border-color: rgba(30, 215, 96, 0.7);
+        border-color: color-mix(in srgb, var(--ul-accent) 70%, transparent);
       }
 
       .ul-set-viewport {
@@ -2376,7 +2787,7 @@
       }
 
       .ul-set-crumb {
-        color: rgba(30, 215, 96, 0.85);
+        color: color-mix(in srgb, var(--ul-accent) 85%, transparent);
       }
 
       .ul-set-ctl {
@@ -2412,8 +2823,109 @@
         max-width: 220px;
       }
 
-      .ul-set-select option {
-        background: #1b1d22;
+      .ul-set-select {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-width: 130px;
+        text-align: left;
+        cursor: pointer;
+        background: var(--ul-raised);
+        box-shadow: var(--ul-raised-shadow);
+      }
+
+      .ul-set-select:hover {
+        background: var(--ul-raised-hover);
+      }
+
+      .ul-set-select::after {
+        content: "";
+        flex: none;
+        width: 6px;
+        height: 6px;
+        margin: -3px 3px 0 0;
+        border: solid var(--ul-ink-2);
+        border-width: 0 1.5px 1.5px 0;
+        transform: rotate(45deg);
+      }
+
+      .ul-menu {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        padding: 6px;
+        box-sizing: border-box;
+        max-width: 300px;
+        overflow-y: auto;
+        color: var(--ul-ink);
+        background: linear-gradient(180deg, #2a2d34, #1b1d22);
+        border: 1px solid var(--ul-edge);
+        border-radius: 14px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 2px 6px rgba(0, 0, 0, 0.4), 0 24px 48px -12px rgba(0, 0, 0, 0.75);
+        outline: none;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+      }
+
+      .ul-menu-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 8px 10px;
+        border: 0;
+        border-radius: 9px;
+        background: none;
+        color: inherit;
+        font: inherit;
+        font-size: 13px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .ul-menu-item:has(.ul-menu-cover) {
+        padding: 6px 10px 6px 6px;
+      }
+
+      .ul-menu-item:hover,
+      .ul-menu-item:focus-visible {
+        background: rgba(255, 255, 255, 0.1);
+      }
+
+      .ul-menu-item[aria-checked="true"] {
+        color: var(--ul-accent);
+      }
+
+      .ul-menu-item[aria-checked="true"]::after {
+        content: "";
+        flex: none;
+        width: 5px;
+        height: 9px;
+        margin: -3px 3px 0 auto;
+        border: solid currentColor;
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg);
+      }
+
+      .ul-menu-cover {
+        flex: none;
+        width: 36px;
+        height: 36px;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.08) center / cover;
+      }
+
+      .ul-menu-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .ul-menu-empty {
+        padding: 10px;
+        font-size: 13px;
+        color: var(--ul-ink-2);
       }
 
       .ul-set-color {
@@ -2454,8 +2966,8 @@
       }
 
       .ul-switch[aria-checked="true"] {
-        background: linear-gradient(180deg, #1ec95a, #17a64a);
-        box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.25), 0 0 12px -2px rgba(30, 215, 96, 0.5);
+        background: linear-gradient(180deg, var(--ul-accent), var(--ul-accent-deep));
+        box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.25), 0 0 12px -2px color-mix(in srgb, var(--ul-accent) 50%, transparent);
       }
 
       .ul-switch[aria-checked="true"]::after {
@@ -2505,14 +3017,14 @@
       }
 
       .ul-btn-primary {
-        background: linear-gradient(180deg, #2be26f, var(--ul-accent-deep));
-        border-color: rgba(30, 215, 96, 0.6);
+        background: linear-gradient(180deg, var(--ul-accent-hi), var(--ul-accent-deep));
+        border-color: color-mix(in srgb, var(--ul-accent) 60%, transparent);
         color: #04140a;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 20px -8px rgba(30, 215, 96, 0.55);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 20px -8px color-mix(in srgb, var(--ul-accent) 55%, transparent);
       }
 
       .ul-btn-primary:hover {
-        background: linear-gradient(180deg, #46ea83, #1aae50);
+        background: linear-gradient(180deg, var(--ul-accent-hi), var(--ul-accent));
       }
     `;
     document.head.appendChild(style);
@@ -2531,6 +3043,7 @@
     overlayEl.id = "upgraded-lyrics-overlay";
     overlayEl.innerHTML = `
       <div class="ul-bg-art"></div>
+      <div class="ul-theme-fx"></div>
       <div class="ul-bg-vignette"></div>
       <div id="ul-potato-layer"></div>
       <div class="ul-topbar">
@@ -2555,7 +3068,7 @@
             <button class="ul-ctrl-btn play" id="ul-play-btn" title="Play / Pause" aria-label="Play">${CTRL_ICONS.play}</button>
             <button class="ul-ctrl-btn" id="ul-next-btn" title="Next" aria-label="Next">${CTRL_ICONS.next}</button>
             <button class="ul-ctrl-btn small" id="ul-repeat-btn" title="Repeat" aria-label="Repeat">${spotifyIcon("repeat")}</button>
-            <span class="ul-ctrl-btn small" id="ul-playlist-btn" title="Add to playlist"><span>${CTRL_ICONS.add}</span><select aria-label="Add this song to a playlist"></select></span>
+            <button class="ul-ctrl-btn small" id="ul-playlist-btn" title="Add to playlist" aria-label="Add to playlist">${CTRL_ICONS.add}</button>
           </div>
           <label class="ul-timing-wrap" title="Positive = earlier, Negative = later">
             <span>Sync</span>
@@ -2742,26 +3255,24 @@
 
     // Add to playlist: lists the playlists this account may add to.
     const playlistBtn = overlayEl.querySelector("#ul-playlist-btn");
-    const playlistSel = playlistBtn.querySelector("select");
     let addedTimer = null;
-    const fillPlaylists = async () => {
+    const playlistCover = (uri = "") => uri
+      .replace(/^spotify:image:/, "https://i.scdn.co/image/")
+      .replace(/^spotify:mosaic:(.+)/, (_, ids) => `https://mosaic.scdn.co/300/${ids.replaceAll(":", "")}`);
+    const myPlaylists = async () => {
       const inFolders = (items) => items.flatMap((i) => (i.type === "folder" ? inFolders(i.items || []) : i));
-      const root = await Spicetify.Platform.RootlistAPI.getContents();
-      const lists = inFolders(root.items).filter((i) => i.type === "playlist" && i.canAdd);
-      const top = new Option(lists.length ? "Add to playlist" : "No playlists of yours yet", "");
-      top.disabled = true;
-      playlistSel.replaceChildren(top, ...lists.map((l) => new Option(l.name, l.uri)));
-      playlistSel.selectedIndex = 0;
+      try {
+        const root = await Spicetify.Platform.RootlistAPI.getContents();
+        return inFolders(root.items).filter((i) => i.type === "playlist" && i.canAdd)
+          .map((l) => ({ value: l.uri, label: l.name, cover: `url("${encodeURI(playlistCover(l.images?.[0]?.url))}")` }));
+      } catch (err) {
+        console.warn("[Upgraded Lyrics] Playlists failed to load:", err);
+        return [];
+      }
     };
-    const refillPlaylists = () => fillPlaylists().catch((err) => console.warn("[Upgraded Lyrics] Playlists failed to load:", err));
-    playlistBtn.addEventListener("pointerenter", refillPlaylists);
-    playlistSel.addEventListener("focus", () => playlistSel.length || refillPlaylists()); // for the keyboard; never while the list is open
-    playlistSel.addEventListener("change", async () => {
-      const { value: uri, text: name } = playlistSel.selectedOptions[0];
+    playlistBtn.after(buildMenu(playlistBtn, myPlaylists, async ({ value: uri, label: name }) => {
       const song = Spicetify.Player.data?.item?.uri;
-      playlistSel.selectedIndex = 0;
-      if (!uri || !song) return;
-      const icon = playlistBtn.firstElementChild;
+      if (!song) return;
       let said = `Added to ${name}`;
       let failed = false;
       try {
@@ -2775,15 +3286,15 @@
       }
       Spicetify.showNotification(said, failed);
       playlistBtn.title = said;
-      icon.innerHTML = failed ? CTRL_ICONS.add : CTRL_ICONS.added;
+      playlistBtn.innerHTML = failed ? CTRL_ICONS.add : CTRL_ICONS.added;
       playlistBtn.classList.toggle("on", !failed);
       clearTimeout(addedTimer);
       addedTimer = setTimeout(() => {
-        icon.innerHTML = CTRL_ICONS.add;
+        playlistBtn.innerHTML = CTRL_ICONS.add;
         playlistBtn.classList.remove("on");
         playlistBtn.title = "Add to playlist";
       }, 2500);
-    });
+    }));
 
     const timingSlider = overlayEl.querySelector("#ul-timing-slider");
     const timingVal = overlayEl.querySelector("#ul-timing-val");
@@ -3560,6 +4071,9 @@ function parseTtmlTime(value) {
     // "Song Title - Artist" header built from this track's own title
     const title = bareTitle(track?.title).toLowerCase().trim();
     if (S("creditTitleLine") && title && lc.includes(title) && /\s[-–—]\s/.test(lc)) return true;
+    // The same header without spaces, as the Chinese sources write it: "Title-Artist"
+    if (S("creditTitleLine") && title && lc.startsWith(title) && /^\s*[-–—]/.test(lc.slice(title.length))
+      && (track.artists || "").toLowerCase().split(", ").some((a) => a && lc.slice(title.length).includes(a))) return true;
     return false;
   }
 
@@ -4980,6 +5494,7 @@ function parseTtmlTime(value) {
     bgArtEl.style.backgroundImage = track.cover ? `url("${track.cover}")` : "";
 
     updatePotatoes(track);
+    tintFromCover(track);
 
     const cachedLyrics = lyricsCache.get(track.uri);
 

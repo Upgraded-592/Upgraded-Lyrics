@@ -13,6 +13,7 @@ Built to make lyrics more accessible, customizable, and enjoyable.
 - 🎤 **Synchronized Lyrics** – Follow along with lyrics as the song plays.
 - ⚡ **Smooth Synchronization** – Smooth playback tracking for a better reading experience.
 - 🎨 **Customizable Experience** – Designed with flexibility and personalization in mind.
+- 🌈 **Themes** – Song colours (taken from the cover), Glass, Electro, Hydro, Pyro, Vortex and Earth, in **Settings > Quick settings**.
 - 🤖 **AI Sync (optional)** – Ask AI to time every word when a song has no word sync. Off by default.
 - 🌐 **Many Lyrics Sources** – Checks over a dozen sources at once and shows the best-timed result. No API key needed.
 - 🎵 **Spotify Integration** – Works within the Spotify desktop experience through Spicetify.
@@ -76,14 +77,19 @@ When lrc.red can't time a song, **Sync this song with AI** can do it inside Spot
 2. In its networking settings, add `https://xpui.app.spotify.com` to the allowed origins, then restart it. Every Spicetify extension you use can then reach Bridge.
 3. Open **Settings > Quick settings**, and press **Sync** next to **Sync this song with AI**. The video comes from Unison if it knows the song, otherwise from a YouTube Music search by the helper below. Without either, paste the song's YouTube or YouTube Music link in the box first. A pasted link always wins. If a video is more than 3 seconds longer or shorter than the song, you get a warning first and can use it anyway.
 
-It takes about 2 to 3 minutes, and you can keep listening. With an NVIDIA graphics card, run the local backup's helper below as well: it then uses CUDA and takes about 30 seconds. The first time also downloads a 420 MB model from [Hugging Face](https://huggingface.co/Upgraded592/upgraded-lyrics-aligner). The song needs lyrics with line timing; with the helper, any lyrics will do. Wrong lyrics are not noticed, so check them first. Bridge downloads the audio from YouTube, which YouTube's terms don't allow; whether to use it is up to you.
+It takes about 2 to 3 minutes, and you can keep listening. With an NVIDIA graphics card, add the helper below: it then uses CUDA and takes about 30 seconds. The first time also downloads a 420 MB model from [Hugging Face](https://huggingface.co/Upgraded592/upgraded-lyrics-aligner). The song needs lyrics with line timing; with the helper, any lyrics will do. Wrong lyrics are not noticed, so check them first. Bridge downloads the audio from YouTube, which YouTube's terms don't allow; whether to use it is up to you.
 
-### Local backup (Windows, advanced)
+### With an NVIDIA graphics card (Windows)
 
-When lrc.red can't time a song, the extension uses a helper on your own PC if it is running. It needs Python 3.12, Git, an NVIDIA graphics card (about 4.6 GB of video memory while timing) and about 6 GB of disk space.
+A small helper on your own PC makes AI sync faster and finds the song's video for you. It needs about 6 GB of disk space, and about 4.6 GB of video memory while timing. Open PowerShell and paste:
 
-1. Download this repository and run `AiSync\setup.ps1` once.
-2. Run `AiSync\start.ps1` whenever you want to use it. Close its window to stop it.
+```powershell
+irm https://raw.githubusercontent.com/Upgraded-592/Upgraded-Lyrics/main/AiSync/setup.ps1 | iex
+```
+
+This downloads about 5 GB once. The helper then runs in the background and starts with Windows. Paste the same line again to update it. To stop it from starting, turn off **Upgraded Lyrics AI sync** in Task Manager > Startup apps. To remove it, end it in Task Manager (`pythonw.exe`) and delete `%LOCALAPPDATA%\UpgradedLyrics` and its shortcut in `shell:startup`.
+
+**Sync this song with AI** also needs Composer Bridge (above) when lrc.red can't time a song.
 
 **Sync this song with AI** never needs a full play. Only the automatic **AI sync** switch does: while a song without word timing plays with the lyrics open, the helper listens to it, and the word timing shows from the next play. Pausing, skipping or moving the song cancels it. Only Spotify's sound is heard, it stays in memory, and only the timings are saved.
 

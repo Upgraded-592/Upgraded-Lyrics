@@ -258,7 +258,7 @@ def align(lines, audio):
         detail = r.stderr.decode("utf8", "replace")
         print(f"AI process exit code {r.returncode:#x}\n{detail[-3000:]}", flush=True)
         raise Failed("Not enough video memory. Close other apps and play it again." if "out of memory" in detail.lower()
-                     else "The AI model failed. Details are in the helper's window.")
+                     else "The AI model failed. Details are in helper.log, in %LOCALAPPDATA%\\UpgradedLyrics\\ai.")
     return timed_lines(lines, json.loads(r.stdout))
 
 
@@ -282,7 +282,7 @@ def run(j):
     except Failed as e:
         j.state, j.error = "failed", str(e)
     except Exception as e:
-        j.state, j.error = "failed", "Unexpected error. Details are in the helper's window."
+        j.state, j.error = "failed", "Unexpected error. Details are in helper.log, in %LOCALAPPDATA%\\UpgradedLyrics\\ai."
         print(repr(e), flush=True)
     finally:
         print(f"{j.title}: {j.state} {j.error}", flush=True)
@@ -482,7 +482,10 @@ if __name__ == "__main__":
     elif "--test" in sys.argv:
         self_test()
     else:
+        server = Server(("127.0.0.1", PORT), Handler)  # first, so a second copy stops here and leaves the log alone
+        if sys.stdout is None:  # pythonw has no window
+            sys.stdout = sys.stderr = open(HOME / "helper.log", "w", encoding="utf8", buffering=1)
         print("Starting...", flush=True)
         load_recorder()
-        print(f"AI sync helper is running on 127.0.0.1:{PORT}. Close this window to stop it.", flush=True)
-        Server(("127.0.0.1", PORT), Handler).serve_forever()
+        print(f"AI sync helper is running on 127.0.0.1:{PORT}.", flush=True)
+        server.serve_forever()

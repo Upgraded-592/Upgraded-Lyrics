@@ -388,7 +388,8 @@
     classic: {},
     song: {},
     glass: { glowColor: "#8fd0ff", activeHaloColor: "#8fd0ff", bgColor: "#10141c", bgBlur: 30, bgBright: 0.72, bgSat: 1.5, vigEdge: 0.3, vigWash: 0.8 },
-    electro: { glowColor: "#a8ec1c", activeHaloColor: "#2b82ff", activeHaloA: 0.45, sungColor: "#fbfff0", dotColor: "#dcf7a0", bgColor: "#03101f", bgGray: 0.9, bgBright: 0.28, vigEdge: 0.3 },
+    electro: { glowColor: "#a8ec1c", activeHaloColor: "#2b82ff", activeHaloA: 0.45, sungColor: "#fbfff0", dotColor: "#dcf7a0", bgColor: "#03101f", vigEdge: 0.35, vigWash: 0.9,
+      upcomingOpacity: 0.55, fontFamily: "Bahnschrift, 'DIN Alternate', sans-serif", letterSpacing: 0 },
     hydro: { glowColor: "#2f9dff", activeHaloColor: "#2f9dff", activeHaloA: 0.3, sungColor: "#f2faff", dotColor: "#c4e8ff", bgColor: "#03121f", bgGray: 0.9, bgBright: 0.28 },
     pyro: { glowColor: "#ff6a1f", activeHaloColor: "#ff6a1f", activeHaloA: 0.3, sungColor: "#fff7ee", dotColor: "#ffd2a8", bgColor: "#140504", bgGray: 0.9, bgBright: 0.28 },
     vortex: { glowColor: "#22cfae", activeHaloColor: "#22cfae", activeHaloA: 0.3, sungColor: "#f0fffb", dotColor: "#b9f7e8", bgColor: "#03110f", bgGray: 0.9, bgBright: 0.24, vigEdge: 0.25, vigWash: 0.6, upcomingOpacity: 0.55 },
@@ -442,6 +443,7 @@
               ["'Inter', system-ui, sans-serif", "Inter"],
               ["'Segoe UI Variable Display', 'Segoe UI', sans-serif", "Segoe UI"],
               ["system-ui, sans-serif", "System"],
+              ["Bahnschrift, 'DIN Alternate', sans-serif", "Bahnschrift"],
               ["Georgia, 'Times New Roman', serif", "Serif"],
               ["'Cascadia Code', Consolas, monospace", "Monospace"],
               ["'Comic Sans MS', 'Comic Neue', cursive", "Comic"],
@@ -1496,24 +1498,6 @@
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="${fit}">${body}</svg>`)}")`;
   const between = (a, b) => a + Math.random() * (b - a);
 
-  function lightningSvg(wide, near, core) {
-    let branches = "";
-    const jag = (x, y, end, lean, depth) => {
-      let d = `M${x.toFixed(1)} ${y.toFixed(1)}`;
-      while (y < end) {
-        y += between(8, 26);
-        x += between(-15, 15) + lean;
-        d += `L${x.toFixed(1)} ${y.toFixed(1)}`;
-        if (depth && Math.random() < 0.16) branches += jag(x, y, y + between(60, 200), between(-9, 9), depth - 1);
-      }
-      return d;
-    };
-    const main = jag(150, -10, 760, between(-2, 2), 2);
-    const stroke = (d, width, color, opacity) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-opacity="${opacity}" stroke-linejoin="round" stroke-linecap="round"/>`;
-    return themeSvg(300, 760, stroke(main, 26, wide, 0.12) + stroke(main, 12, near, 0.26) + stroke(branches, 7, near, 0.2)
-      + stroke(branches, 1.3, core, 0.85) + stroke(main, 3, core, 1), "xMidYMin meet");
-  }
-
   function bubbleSvg(count, size) {
     let dots = "";
     for (let i = 0; i < count; i++) {
@@ -1632,11 +1616,130 @@
     return [disc];
   }
 
+  // Electro: a flight between two circuit boards, drawn by the graphics card. Traces bend in 45 degree steps,
+  // data runs along them all the time, and a live arc crosses the horizon.
+  const CIRCUIT_SHADER = `#version 300 es
+    precision highp float;
+    uniform vec2 size; uniform float time; uniform float beat; out vec4 color;
+    const vec3 BLUE = vec3(0.0, 0.38, 0.88), GREEN = vec3(0.66, 0.925, 0.11);
+    float hash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+    float noise(float x, float row) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(hash(vec3(i, row, 7.0)), hash(vec3(i + 1.0, row, 7.0)), f) - 0.5; }
+    float arc(float x, float row) { return noise(x * 3.0, row) * 0.6 + noise(x * 9.0, row + 1.0) * 0.28 + noise(x * 27.0, row + 2.0) * 0.12; }
+    void main() {
+      vec2 uv = (gl_FragCoord.xy - 0.5 * size) / size.y;
+      float rise = uv.y - 0.17;                       // the horizon, a little above the middle
+      float board = rise > 0.0 ? 1.0 : 0.0;
+      float away = (board > 0.5 ? 0.30 : 0.42) / max(abs(rise), 0.0015);
+      vec2 at = vec2((uv.x - 0.1) * away, away);
+      float pixel = away / size.y;                    // one pixel, measured on the board
+      float along = at.y + time * 0.55;
+
+      // A bus is five traces that turn together.
+      float bus = floor(at.x / 0.9);
+      float x = at.x - (bus + 0.5) * 0.9;
+      float cell = floor(along / 1.7), part = fract(along / 1.7);
+      float turn = 0.17, from = (floor(hash(vec3(bus, cell, board)) * 3.0) - 1.0) * turn, to = (floor(hash(vec3(bus, cell + 1.0, board)) * 3.0) - 1.0) * turn;
+      float bend = clamp((part - 0.8) * 1.7 / turn, 0.0, 1.0);
+      x -= mix(from, to, bend);
+      // On a bend the depth of one pixel counts too, or far traces break into dashes.
+      float soft = bend > 0.0 && bend < 1.0 && from != to ? max(pixel, pixel * away * 2.4) : pixel;
+      float lane = clamp(round(x / 0.1), -2.0, 2.0);
+      float off = abs(x - lane * 0.1);
+      float id = bus * 5.0 + lane;
+
+      float here = step(0.24, hash(vec3(id, cell, board + 3.0))), next = step(0.24, hash(vec3(id, cell + 1.0, board + 3.0)));
+      float seam = 0.55;                              // traces start and stop here, on a solder pad
+      float before = step(0.24, hash(vec3(id, cell - 1.0, board + 3.0)));
+      float live = part < seam ? before : here;
+      float sharp = min(1.0, 0.007 / soft);
+      float trace = live * smoothstep(0.007 + soft, 0.007, off) * sharp;
+      float glow = live * exp(-off * 34.0);
+      float ring = abs(length(vec2(x - lane * 0.1, (part - seam) * 1.7)) - 0.026);
+      float pad = abs(before - here) * smoothstep(0.008 + pixel, 0.008, ring) * min(1.0, 0.008 / pixel);
+
+      // Data: comets with a bright head, half of them coming towards you.
+      float way = hash(vec3(id, 1.0, board)) > 0.5 ? 1.0 : -1.0;
+      float speed = 0.28 + 0.5 * hash(vec3(id, 2.0, board));
+      float run = fract(way * along * 0.21 + time * speed + hash(vec3(id, 4.0, board)));
+      float comet = pow(run, 16.0) * smoothstep(1.0, 0.985, run);
+      float data = comet * live * (smoothstep(0.012 + soft, 0.003, off) * min(1.0, 0.014 / soft) * 3.2 + glow * 1.1);
+
+      // Fine grid between the traces.
+      vec2 mesh = abs(fract(vec2(at.x, along) / 0.3 + 0.5) - 0.5) * 0.3;
+      float grid = max(smoothstep(0.003 + pixel, 0.003, mesh.x) * min(1.0, 0.003 / pixel), smoothstep(0.003 + pixel * away * 2.4, 0.003, mesh.y) * min(1.0, 0.003 / (pixel * away * 2.4)));
+
+      vec3 tint = mix(BLUE, GREEN, smoothstep(-0.55, 0.75, uv.x + (hash(vec3(bus, 9.0, board)) - 0.5) * 0.7));
+      tint *= mix(1.75, 1.0, tint.g); // blue looks darker than green at the same strength
+      float fog = exp(-away * 0.2) * smoothstep(0.0, 0.07, abs(rise)) * (board > 0.5 ? 0.75 : 1.0);
+      vec3 light = tint * (trace * 0.62 + glow * 0.13 + pad * 0.95 + grid * 0.12) * (1.0 + beat) * fog;
+      light += (tint * 1.7 + 0.55 * smoothstep(0.3, 1.0, comet) * step(off, 0.012 + soft)) * data * (1.0 + beat * 0.8) * (fog * 0.8 + 0.2 * exp(-away * 0.1) * smoothstep(0.0, 0.03, abs(rise)));
+
+      // The horizon: haze, and two arcs that never stop moving.
+      vec3 sky = mix(BLUE * 1.15, GREEN * 0.8, smoothstep(-0.6, 0.8, uv.x));
+      light += sky * exp(-abs(rise) * 11.0) * (0.3 + 0.3 * beat);
+      for (float i = 0.0; i < 2.0; i++) {
+        float across = uv.x + i * 5.0 + time * (0.22 - 0.5 * i), crackle = time * (5.0 + 2.0 * i), shape = i * 5000.0 + floor(crackle) * 3.0;
+        float bolt = abs(rise - mix(arc(across, shape), arc(across, shape + 3.0), fract(crackle)) * (0.05 + 0.04 * beat));
+        light += (sky * 1.3 + 0.25) * (0.0016 / (bolt + 0.0012)) * (0.34 + 0.3 * beat);
+      }
+      light += vec3(0.0, 0.028, 0.07);
+      color = vec4(light / (1.0 + light * 0.35), 1.0);
+    }`;
+
+  let themeFrame = null; // called every frame while the lyrics are open, for a theme that draws itself
+
+  function electroFx() {
+    const canvas = settingsEl("canvas", "ul-circuit");
+    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
+    if (!gl) return []; // no graphics card: the plain colours stay
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, `#version 300 es
+      void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }`], [gl.FRAGMENT_SHADER, CIRCUIT_SHADER]]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      console.warn("[Upgraded Lyrics] Electro can't draw here:", gl.getProgramInfoLog(program));
+      return [];
+    }
+    gl.useProgram(program);
+    const [size, time, beat] = ["size", "time", "beat"].map((name) => gl.getUniformLocation(program, name));
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let drawn = "";
+    themeFrame = () => {
+      const scale = Math.min(0.8, 1600 / innerWidth); // sharp enough, and a 4K screen costs no more
+      const [w, h] = [Math.round(innerWidth * scale), Math.round(innerHeight * scale)];
+      const moving = !S("reduceMotion") && !still.matches;
+      if (!moving && drawn === `${w} ${h}`) return;
+      if (canvas.width !== w || canvas.height !== h) {
+        Object.assign(canvas, { width: w, height: h });
+        gl.viewport(0, 0, w, h);
+      }
+      gl.uniform2f(size, w, h);
+      gl.uniform1f(time, moving ? (performance.now() / 1000) % 3600 : 8);
+      gl.uniform1f(beat, moving ? Math.min(1, beatLevel * 1.4) : 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      drawn = moving ? "" : `${w} ${h}`;
+    };
+    themeFrame();
+    canvas.addEventListener("webglcontextlost", () => setTimeout(() => {
+      if (!canvas.isConnected) return; // we let go of it ourselves
+      overlayEl.querySelector(".ul-theme-fx").dataset.drawn = "";
+      drawThemeFx();
+    }, 1000));
+    return [canvas];
+  }
+
   function drawThemeFx() {
     const fx = overlayEl.querySelector(".ul-theme-fx");
     if (fx.dataset.drawn === S("theme")) return;
     fx.dataset.drawn = S("theme");
-    fx.replaceChildren(...({ hydro: hydroFx, vortex: vortexFx }[S("theme")]?.() || []));
+    fx.querySelector(".ul-circuit")?.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext(); // frees the graphics card now
+    themeFrame = null;
+    fx.replaceChildren(...({ electro: electroFx, hydro: hydroFx, vortex: vortexFx }[S("theme")]?.() || []));
   }
 
   function ridgeSvg(color, light, rough) {
@@ -1829,40 +1932,52 @@
         border-color: rgba(255, 255, 255, 0.28);
       }
 
+      [data-ul-theme="electro"] {
+        --ul-raised: linear-gradient(180deg, rgba(43, 130, 255, 0.34), rgba(0, 97, 224, 0.14));
+        --ul-raised-hover: linear-gradient(180deg, rgba(168, 236, 28, 0.34), rgba(168, 236, 28, 0.12));
+        --ul-well: rgba(1, 10, 26, 0.6);
+      }
+      [data-ul-theme="electro"] :is(.ul-track-panel, .ul-set-card, .ul-menu, .ul-brand, .ul-btn) {
+        font-family: Bahnschrift, "DIN Alternate", var(--font-family, sans-serif);
+      }
+      /* Machined: small corners, and lit brackets around the panel. */
       [data-ul-theme="electro"] .ul-track-panel {
-        background: linear-gradient(120deg, rgba(0, 97, 224, 0.42), rgba(0, 97, 224, 0.14) 60%, rgba(168, 236, 28, 0.12));
+        --bracket: linear-gradient(var(--ul-accent), var(--ul-accent));
+        border-radius: 6px;
+        border-color: rgba(43, 130, 255, 0.4);
+        background:
+          var(--bracket) 0 0 / 26px 2px, var(--bracket) 0 0 / 2px 26px,
+          var(--bracket) 100% 0 / 26px 2px, var(--bracket) 100% 0 / 2px 26px,
+          var(--bracket) 0 100% / 26px 2px, var(--bracket) 0 100% / 2px 26px,
+          var(--bracket) 100% 100% / 26px 2px, var(--bracket) 100% 100% / 2px 26px,
+          linear-gradient(150deg, rgba(2, 30, 74, 0.86), rgba(2, 14, 34, 0.8));
+        background-repeat: no-repeat;
+      }
+      [data-ul-theme="electro"] :is(.ul-btn, .ul-timing-wrap, .ul-badge, .ul-brand-mark, .ul-set-select, .ul-menu, .ul-menu-item, .ul-set-group) {
+        border-radius: 4px;
+      }
+      [data-ul-theme="electro"] .ul-ctrl-btn {
+        border-radius: 6px;
+      }
+      [data-ul-theme="electro"] .ul-ctrl-btn.play {
+        border-color: var(--ul-accent-hi);
+        background: linear-gradient(180deg, var(--ul-accent-hi), var(--ul-accent));
+        box-shadow: 0 0 22px -4px var(--ul-accent), inset 0 1px 0 rgba(255, 255, 255, 0.6);
       }
       [data-ul-theme="electro"] :is(.ul-set-card, .ul-menu) {
-        background: linear-gradient(180deg, #10284a, #0a1626);
+        background: linear-gradient(180deg, #0c2550, #071426);
+      }
+      [data-ul-theme="electro"] .ul-set-card {
+        border-radius: 8px;
       }
       [data-ul-theme="electro"] .ul-theme-fx {
-        background:
-          radial-gradient(56vmax 60vmax at 106% 24%, rgba(168, 236, 28, 0.95), rgba(140, 220, 20, 0.34) 45%, transparent),
-          radial-gradient(85vmax 75vmax at -4% 78%, rgba(0, 97, 224, 0.95), rgba(0, 73, 173, 0.4) 50%, transparent);
+        background: linear-gradient(100deg, #01215c, #03101f 55%, #1f3204);
       }
-      [data-ul-theme="electro"] .ul-theme-fx::before,
-      [data-ul-theme="electro"] .ul-theme-fx::after {
-        content: "";
-        inset: 0 auto auto 66%;
-        width: 34vw;
-        height: 86vh;
-        background: ${lightningSvg("#6fae00", "#a8ec1c", "#f4ffd9")} center top / contain no-repeat;
-        opacity: 0.3;
-        animation: ul-strike 11s linear infinite;
-      }
-      [data-ul-theme="electro"] .ul-theme-fx::after {
-        left: 26%;
-        height: 62vh;
-        background-image: ${lightningSvg("#0061e0", "#2b82ff", "#dcebff")};
-        animation-duration: 17s;
-        animation-delay: -6s;
-      }
-      @keyframes ul-strike {
-        0%, 94% { opacity: 0.3; }
-        94.6% { opacity: 0.95; }
-        96% { opacity: 0.4; }
-        97% { opacity: 0.7; }
-        100% { opacity: 0.3; }
+      .ul-circuit {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
       }
 
       [data-ul-theme="hydro"] .ul-theme-fx {
@@ -5491,6 +5606,7 @@ function parseTtmlTime(value) {
       lastSyncFrame = now;
     }
     updateBeatReaction(getSmoothProgressMs());
+    themeFrame?.();
 
     if (currentLyrics && currentLyrics.type !== "static") {
       const lines = currentLyrics.lines;

@@ -13,7 +13,7 @@ Built to make lyrics more accessible, customizable, and enjoyable.
 - 🎤 **Synchronized Lyrics** – Follow along with lyrics as the song plays.
 - ⚡ **Smooth Synchronization** – Smooth playback tracking for a better reading experience.
 - 🎨 **Customizable Experience** – Designed with flexibility and personalization in mind.
-- 🌈 **Themes** – Song colours (taken from the cover), Glass, Electro, Hydro, Pyro, Vortex and Earth, in **Settings > Quick settings**.
+- 🌈 **Themes** – Song colours (taken from the cover), Glass, Electro, Hydro, Pyro, V01D and Earth, in **Settings > Quick settings**.
 - 🤖 **AI Sync (optional)** – Ask AI to time every word when a song has no word sync. Off by default.
 - 🌐 **Many Lyrics Sources** – Checks over a dozen sources at once and shows the best-timed result. No API key needed.
 - 🎵 **Spotify Integration** – Works within the Spotify desktop experience through Spicetify.

@@ -425,8 +425,8 @@
     glass: { glowColor: "#8fd0ff", activeHaloColor: "#8fd0ff", bgColor: "#10141c", bgBlur: 30, bgBright: 0.72, bgSat: 1.5, vigEdge: 0.3, vigWash: 0.8 },
     electro: { glowColor: "#a8ec1c", activeHaloColor: "#2b82ff", activeHaloA: 0.45, sungColor: "#fbfff0", dotColor: "#dcf7a0", bgColor: "#03101f", vigEdge: 0.35, vigWash: 0.9,
       upcomingOpacity: 0.55, fontFamily: "Bahnschrift, 'DIN Alternate', sans-serif", letterSpacing: 0 },
-    hydro: { glowColor: "#2f9dff", activeHaloColor: "#2f9dff", activeHaloA: 0.3, sungColor: "#f2faff", dotColor: "#c4e8ff", bgColor: "#03121f", bgGray: 0.9, bgBright: 0.28 },
-    pyro: { glowColor: "#ff6a1f", activeHaloColor: "#ff6a1f", activeHaloA: 0.3, sungColor: "#fff7ee", dotColor: "#ffd2a8", bgColor: "#140504", bgGray: 0.9, bgBright: 0.28 },
+    hydro: { glowColor: "#2f9dff", activeHaloColor: "#2f9dff", activeHaloA: 0.3, sungColor: "#f2faff", dotColor: "#c4e8ff", bgColor: "#03121f", bgGray: 0.9, bgBright: 0.28, vigEdge: 0.3, vigWash: 0.7, upcomingOpacity: 0.5 },
+    pyro: { glowColor: "#ff6a1f", activeHaloColor: "#ff6a1f", activeHaloA: 0.3, sungColor: "#fff7ee", dotColor: "#ffd2a8", bgColor: "#140504", bgGray: 0.9, bgBright: 0.28, upcomingOpacity: 0.55 },
     vortex: { glowColor: "#22cfae", activeHaloColor: "#22cfae", activeHaloA: 0.3, sungColor: "#f0fffb", dotColor: "#b9f7e8", bgColor: "#03110f", bgGray: 0.9, bgBright: 0.24, vigEdge: 0.25, vigWash: 0.6, upcomingOpacity: 0.55 },
     earth: { glowColor: "#c98a2b", activeHaloColor: "#c98a2b", activeHaloA: 0.3, sungColor: "#fffaf0", dotColor: "#f0d9a6", bgColor: "#0f0d07", bgGray: 0.9, bgBright: 0.3 },
   };
@@ -458,7 +458,7 @@
           ["electro", "Electro", "linear-gradient(100deg, #0061e0 35%, #a8ec1c 75%)"],
           ["hydro", "Hydro", "linear-gradient(145deg, #b5e6ff, #1f8fff 45%, #042a52)"],
           ["pyro", "Pyro", "linear-gradient(145deg, #ffd36b, #ff5a1f 45%, #4a0b05)"],
-          ["vortex", "Vortex", "conic-gradient(from 200deg, #04211d, #22cfae, #04211d 45%, #7ff5dc, #04211d)"],
+          ["vortex", "V01D", "radial-gradient(circle, #010807 16%, transparent 30%), conic-gradient(from 200deg, #04211d, #22cfae, #04211d 45%, #7ff5dc, #04211d)"],
           ["earth", "Earth", "linear-gradient(180deg, #e0b260 35%, #6d7a35 36% 62%, #3a2a16 63%)"],
         ], {
           desc: "Colours and background. Settings you changed yourself stay as they are.",
@@ -1533,80 +1533,11 @@
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="${fit}">${body}</svg>`)}")`;
   const between = (a, b) => a + Math.random() * (b - a);
 
-  function bubbleSvg(count, size) {
-    let dots = "";
-    for (let i = 0; i < count; i++) {
-      const r = between(0.35, 1) * size;
-      dots += `<g transform="translate(${between(20, 880).toFixed()} ${between(20, 880).toFixed()})" opacity="${between(0.35, 0.9).toFixed(2)}"><circle r="${r.toFixed(1)}" fill="url(#b)"/><circle cx="${(-r * 0.35).toFixed(1)}" cy="${(-r * 0.4).toFixed(1)}" r="${(r * 0.16).toFixed(1)}" fill="#ffffff" opacity=".8"/></g>`;
-    }
-    return themeSvg(900, 900, `<radialGradient id="b"><stop offset=".55" stop-color="#9fe4ff" stop-opacity=".03"/><stop offset=".88" stop-color="#b9ecff" stop-opacity=".3"/><stop offset="1" stop-color="#d9f6ff" stop-opacity="0"/></radialGradient>${dots}`);
-  }
-
-  function emberSvg(count, size) {
-    let dots = "";
-    for (let i = 0; i < count; i++) {
-      const [x, y, r] = [between(20, 880), between(20, 880), between(0.5, 1) * size];
-      dots += `<circle cx="${x.toFixed()}" cy="${y.toFixed()}" r="${(r * 4).toFixed(1)}" fill="url(#e${i % 3})" opacity="${between(0.5, 1).toFixed(2)}"/>`;
-    }
-    const glow = ["#ffd27a", "#ff9a3d", "#ff5a1f"].map((c, i) => `<radialGradient id="e${i}"><stop stop-color="#fff3d6"/><stop offset=".2" stop-color="${c}"/><stop offset=".4" stop-color="${c}" stop-opacity=".28"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join("");
-    return themeSvg(900, 900, glow + dots);
-  }
-
-  // Hydro and Vortex are painted on canvases, once, when the theme is chosen; CSS then only moves them.
+  // V01D's galaxy is painted once, when the theme is chosen.
   function paint(className, width, height, draw) {
     const canvas = Object.assign(document.createElement("canvas"), { className, width, height });
     draw(canvas.getContext("2d"), width, height);
     return canvas;
-  }
-
-  // One seamless tile of sunlight rippling through water.
-  function causticTile(size) {
-    return paint("", size, size, (ctx) => {
-      const image = ctx.createImageData(size, size);
-      for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-          const px = (x / size) * 2 * Math.PI - 250;
-          const py = (y / size) * 2 * Math.PI - 250;
-          let [ix, iy, c] = [px, py, 1];
-          for (let n = 1; n <= 5; n++) {
-            const t = 11.5 * (1 - 3.5 / n);
-            [ix, iy] = [px + Math.cos(t - ix) + Math.sin(t + iy), py + Math.sin(t - iy) + Math.cos(t + ix)];
-            c += 1 / Math.hypot((px * 0.005) / Math.sin(ix + t), (py * 0.005) / Math.cos(iy + t));
-          }
-          const light = Math.min(1, Math.abs(1.17 - (c / 5) ** 1.4) ** 8);
-          image.data.set([150 + 105 * light, 225 + 30 * light, 255, 255 * light], (y * size + x) * 4);
-        }
-      }
-      ctx.putImageData(image, 0, 0);
-    });
-  }
-
-  function hydroFx() {
-    const tile = causticTile(320);
-    const surface = settingsEl("div", "ul-hydro-surface");
-    for (const className of ["ul-hydro-light", "ul-hydro-light far"]) {
-      surface.appendChild(paint(className, 1280, 1280, (ctx, w, h) => {
-        ctx.fillStyle = ctx.createPattern(tile, "repeat");
-        ctx.fillRect(0, 0, w, h);
-      }));
-    }
-    // Small on purpose: stretched over the window it turns soft.
-    const rays = paint("ul-hydro-rays", 240, 150, (ctx) => {
-      ctx.filter = "blur(4px)";
-      for (let i = 0; i < 13; i++) {
-        const x = 20 + i * 18 + between(-7, 7);
-        const width = between(3, 13);
-        const light = ctx.createLinearGradient(0, 0, 0, 150);
-        light.addColorStop(0, `rgba(190, 238, 255, ${between(0.12, 0.42).toFixed(2)})`);
-        light.addColorStop(between(0.6, 1), "rgba(120, 210, 255, 0)");
-        ctx.fillStyle = light;
-        ctx.beginPath();
-        const lean = (x - 140) * 0.7;
-        [[x, -8], [x + width, -8], [x + width * 2.4 + lean, 158], [x - width + lean, 158]].forEach(([a, b]) => ctx.lineTo(a, b));
-        ctx.fill();
-      }
-    });
-    return [rays, surface];
   }
 
   // A ring of the whirlpool: thin streaks that follow the same spiral, thicker along three arms.
@@ -1641,23 +1572,17 @@
     });
   }
 
-  function vortexFx() {
-    const disc = settingsEl("div", "ul-whirl");
-    disc.append(
-      whirlRing("ul-whirl-ring outer", 1600, 0.3, 0.98, 1500),
-      whirlRing("ul-whirl-ring middle", 1200, 0.2, 0.9, 900),
-      whirlRing("ul-whirl-ring inner", 900, 0.16, 0.85, 600),
-      settingsEl("div", "ul-whirl-eye"));
-    return [disc];
-  }
+  // What the drawn themes share. levels: how loud the music was, newest first; notes: how strongly each of the
+  // 12 notes sounds now; flow: a clock that runs faster while it is loud.
+  const SHADER_HEAD = `#version 300 es
+    precision highp float;
+    uniform vec2 size; uniform float time; uniform float flow; uniform float lag; uniform float beat; uniform float levels[32]; uniform float notes[12]; out vec4 color;
+    float hash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }`;
 
   // Electro: a flight between two circuit boards, drawn by the graphics card. Traces bend in 45 degree steps,
   // data runs along them all the time, and a live arc crosses the horizon.
-  const CIRCUIT_SHADER = `#version 300 es
-    precision highp float;
-    uniform vec2 size; uniform float time; uniform float beat; uniform float levels[32]; uniform float notes[12]; out vec4 color;
+  const CIRCUIT_SHADER = `${SHADER_HEAD}
     const vec3 BLUE = vec3(0.0, 0.38, 0.88), GREEN = vec3(0.66, 0.925, 0.11);
-    float hash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
     float noise(float x, float row) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(hash(vec3(i, row, 7.0)), hash(vec3(i + 1.0, row, 7.0)), f) - 0.5; }
     float arc(float x, float row) { return noise(x * 3.0, row) * 0.6 + noise(x * 9.0, row + 1.0) * 0.28 + noise(x * 27.0, row + 2.0) * 0.12; }
     void main() {
@@ -1730,15 +1655,195 @@
       color = vec4(light / (1.0 + light * 0.35), 1.0);
     }`;
 
+  const SCENE_HEAD = `${SHADER_HEAD}
+    float grain(vec2 p) {
+      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(vec3(i, 1.0)), hash(vec3(i + vec2(1.0, 0.0), 1.0)), f.x), mix(hash(vec3(i + vec2(0.0, 1.0), 1.0)), hash(vec3(i + 1.0, 1.0)), f.x), f.y);
+    }
+    float cloud(vec2 p) { float sum = 0.0, part = 0.5; for (int i = 0; i < 4; i++) { sum += part * grain(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; part *= 0.5; } return sum; }
+    float heard(float ago) { float at = clamp(ago - lag, 0.0, 30.99); int i = int(at); return mix(levels[i], levels[i + 1], fract(at)); } // ago: in steps of the history
+    float tone(float at) { at = mod(at, 12.0); int i = int(at); return mix(notes[i], notes[(i + 1) % 12], smoothstep(0.0, 1.0, fract(at))); }`;
+
+  // Hydro: an alien sea. Sun shafts, glowing vines (one note each), something big far away,
+  // and every hit lets go a burst of bubbles that keeps rising.
+  const DEEP_SHADER = `${SCENE_HEAD}
+    const float STEP = 0.16; // seconds between two levels
+    vec3 bubbles(vec2 uv, float wide, float speed, float every, float row) {
+      float up = uv.y + 0.56;
+      float late = hash(vec3(floor(uv.x / wide), row, 3.0)); // or they rise in rows
+      vec2 at = vec2(uv.x / wide, (time - up / speed) / every + late);
+      vec2 cell = floor(at);
+      float id = hash(vec3(cell, row)), id2 = hash(vec3(cell, row + 1.0));
+      float age = time - (cell.y + 0.5 - late) * every;
+      float loud = heard(age / STEP);
+      float shown = step(id, 0.05 + 0.8 * loud * loud);
+      float high = speed * every, most = 0.3 * min(wide, high);
+      float r = most * (0.28 + 0.72 * min(1.0, loud)) * (0.45 + 0.55 * id2);
+      vec2 mid = vec2((0.5 + (id2 - 0.5) * 0.3 + 0.07 * sin(time * 2.6 + id * 40.0)) * wide, 0.5 * high);
+      vec2 p = vec2(fract(at.x) * wide, (1.0 - fract(at.y)) * high) - mid;
+      p.y *= 1.0 + 0.12 * sin(time * 5.0 + id * 30.0);
+      float d = length(p) / r, thin = 1.5 / (size.y * r);
+      float rim = smoothstep(0.55, 0.95, d) * smoothstep(1.0 + thin, 1.0 - thin, d);
+      float shine = smoothstep(0.3, 0.0, length(p / r - vec2(-0.38, 0.42))) + 0.5 * smoothstep(0.22, 0.0, length(p / r - vec2(0.42, -0.45)));
+      return shown * (rim * vec3(0.42, 0.85, 1.0) + shine * vec3(0.9, 1.0, 1.0) + 0.07 * step(d, 1.0) * vec3(0.4, 0.8, 1.0)) * smoothstep(0.0, 0.1, up);
+    }
+    float ridge(float x, float row) { return cloud(vec2(x * 1.7 + row * 17.0, row)) * 0.34 + 0.05 * grain(vec2(x * 13.0, row)); }
+    void main() {
+      vec2 uv = (gl_FragCoord.xy - 0.5 * size) / size.y;
+      float loud = heard(0.0), high = uv.y + 0.5;
+      vec3 water = mix(vec3(0.0, 0.06, 0.14), vec3(0.0, 0.21, 0.36), smoothstep(0.0, 0.75, high));
+      water = mix(water, vec3(0.08, 0.52, 0.66), pow(high, 3.2) * exp(-pow((uv.x - 0.12) * 1.1, 2.0)));
+
+      // The surface overhead, rippling.
+      float under = max(uv.y - 0.2, 0.001), away = 0.2 / under;
+      vec2 flat2 = vec2((uv.x - 0.1) * away, away) * 3.2 + vec2(time * 0.12, time * 0.2), turn = flat2;
+      float net = 1.0;
+      for (float n = 1.0; n < 5.0; n++) {
+        float t = time * 0.35 * (1.0 - 3.5 / n) + 23.0;
+        turn = flat2 + vec2(cos(t - turn.x) + sin(t + turn.y), sin(t - turn.y) + cos(t + turn.x));
+        net += 1.0 / length(vec2(flat2.x / (sin(turn.x + t) / 0.005), flat2.y / (cos(turn.y + t) / 0.005)));
+      }
+      net = pow(abs(1.17 - pow(net / 4.0, 1.4)), 8.0);
+      water += vec3(0.35, 0.85, 0.9) * min(net, 1.0) * 0.55 * smoothstep(0.03, 0.3, under) * (1.0 + 0.8 * loud);
+
+      // Sun shafts swing slowly and brighten with the music.
+      float lean = (uv.x - 0.12) / (1.25 - uv.y);
+      float shafts = grain(vec2(lean * 9.0 + time * 0.05, time * 0.09)) * grain(vec2(lean * 24.0 - time * 0.07, 7.0 + time * 0.12));
+      water += vec3(0.2, 0.72, 0.85) * shafts * shafts * smoothstep(-0.35, 0.55, uv.y) * (0.75 + 1.3 * loud);
+
+      // Something big passes far away, now and then.
+      float swim = 2.2 - fract(time / 75.0 + 0.19) * 8.0, back = uv.x - swim;
+      float body = 0.17 + 0.04 * sin(back * 9.0 + time * 1.3) * (0.25 + back) + 0.05 * sin(time * 0.11);
+      float girth = 0.034 * smoothstep(-0.02, 0.07, back) * pow(max(0.0, 1.0 - back / 0.95), 0.8) * step(back, 0.95);
+      girth += 0.02 * pow(max(0.0, sin(back * 26.0)), 6.0) * smoothstep(0.1, 0.2, back) * smoothstep(0.85, 0.5, back); // fins
+      float beast = girth > 0.0005 ? smoothstep(0.004, -0.004, abs(uv.y - body) - girth) : 0.0;
+      for (float s = -1.0; s < 2.0; s += 2.0) { // the jaws
+        float open = clamp((0.035 - back) / 0.095, 0.0, 1.0), line = 0.012 + (0.026 + 0.006 * sin(time * 1.7)) * sin(open * 2.5);
+        beast = max(beast, step(back, 0.035) * step(-0.06, back) * smoothstep(0.003, 0.0, abs((uv.y - body) * s - line) - 0.0075 * (1.0 - open)));
+      }
+      water = mix(water, vec3(0.0, 0.07, 0.14), beast * 0.8);
+
+      // Sea floor in three layers, with glowing growth.
+      for (float row = 0.0; row < 3.0; row++) {
+        float x = uv.x * (1.0 + 0.25 * row) + time * 0.006 * (1.0 + row) + row * 3.0;
+        float top = -0.36 - 0.085 * row + ridge(x, row + 2.0) * (1.0 - 0.15 * row);
+        // Vines stand on this layer: each one listens to its own note.
+        float gap = 0.19 + 0.05 * row, plant = floor(x / gap), id = hash(vec3(plant, row, 5.0));
+        float root = top - 0.06, tall = 0.3 + 0.42 * hash(vec3(plant, row, 6.0)), climb = (uv.y - root) / tall;
+        float sway = (0.012 + 0.02 * climb) * sin(uv.y * 7.0 + time * 0.7 + id * 20.0) * climb;
+        float side = x - (plant + 0.5 + (id - 0.5) * 0.4) * gap - sway;
+        float has = step(id, 0.62) * step(0.0, climb) * step(climb, 1.0);
+        float blade = 0.034 * sqrt(max(0.0, 1.0 - climb)) * (0.75 + 0.25 * row), out1 = abs(side) / max(blade, 0.001);
+        float leaf = abs(fract((uv.y - abs(side) * 1.1) * 24.0 + 0.5 * step(0.0, side)) - 0.5); // they grow up and outwards, side by side
+        float vine = has * max(smoothstep(0.004, 0.002, abs(side)), step(out1, 1.0) * smoothstep(0.05, 0.0, leaf - 0.3 * (1.0 - out1)));
+        vec3 dark = mix(vec3(0.0, 0.13, 0.20), vec3(0.0, 0.025, 0.05), row / 2.0);
+        water = mix(water, dark + vec3(0.02, 0.10, 0.06) * climb * (1.0 - 0.3 * row), vine * 0.92);
+        float seed = 0.24 + 0.4 * hash(vec3(plant, row, 8.0)), sounds = tone(id * 60.0) * loud;
+        for (float n = 0.0; n < 3.0; n++) {
+          vec2 pod = vec2(side - 0.011 * (mod(n, 2.0) * 2.0 - 1.0), uv.y - root - tall * seed - n * 0.021);
+          float far = length(pod);
+          water += has * vec3(1.0, 0.83, 0.25) * (smoothstep(0.0095, 0.005, far) * 0.9 + exp(-far * 30.0) * 0.2) * (0.5 + 3.2 * sounds) * (0.55 + 0.25 * row);
+        }
+        float ground = smoothstep(0.0015, -0.0015, uv.y - top);
+        water = mix(water, dark * (0.6 + 0.9 * smoothstep(-0.1, 0.0, uv.y - top)), ground);
+        vec2 spot = vec2(x, uv.y - top) * (34.0 - 6.0 * row), at = floor(spot);
+        float glows = step(0.84, hash(vec3(at, row + 11.0)));
+        vec3 hue = mix(vec3(0.1, 0.95, 1.0), vec3(0.85, 0.25, 1.0), step(0.6, hash(vec3(at, row + 12.0))));
+        float dotted = length(fract(spot) - 0.5);
+        water += ground * glows * hue * (smoothstep(0.16, 0.04, dotted) + 0.3 * smoothstep(0.5, 0.0, dotted)) * (0.45 + 3.0 * tone(at.x) * loud) * smoothstep(-0.2, 0.0, uv.y - top);
+      }
+
+      // Specks drifting by, then the bubbles.
+      for (float row = 0.0; row < 2.0; row++) {
+        vec2 at = uv * (15.0 + 9.0 * row) + vec2(time * 0.16, sin(time * 0.2 + row) * 0.5 - time * 0.07);
+        vec2 cell = floor(at), off = fract(at) - 0.25 - 0.5 * vec2(hash(vec3(cell, 21.0)), hash(vec3(cell, 22.0)));
+        water += vec3(0.5, 0.85, 0.9) * 0.3 * smoothstep(0.06, 0.0, length(off)) * hash(vec3(cell, 23.0));
+      }
+      water += bubbles(uv, 0.062, 0.21, 0.29, 30.0) * 0.4;
+      water += bubbles(uv + 0.03, 0.105, 0.27, 0.38, 40.0) * 0.6;
+      water += bubbles(uv + 0.07, 0.21, 0.34, 0.6, 50.0) * 0.85;
+      color = vec4(water / (1.0 + water * 0.25), 1.0);
+    }`;
+
+  // V01D: a galaxy falling into a hole, lying back at an angle. Its three rings are painted once (whirlRing);
+  // here they turn, and every hit leaves the eye and runs out through the arms.
+  const VOID_SHADER = `${SCENE_HEAD}
+    uniform sampler2D ring0, ring1, ring2;
+    vec4 turned(sampler2D ring, vec2 q, float seconds) {
+      float a = flow * 6.2831853 / seconds;
+      q = mat2(cos(a), sin(a), -sin(a), cos(a)) * q;
+      return max(abs(q.x), abs(q.y)) < 1.0 ? textureLod(ring, q * 0.5 + 0.5, 0.0) : vec4(0.0);
+    }
+    void main() {
+      float most = max(size.x, size.y);
+      vec2 p = vec2(gl_FragCoord.x - 0.64 * size.x, 0.46 * size.y - gl_FragCoord.y) / (0.75 * most); // 1 = the disc's radius
+      // Where this pixel lies on the tilted disc.
+      const float P = 2.0, sa = 0.788, ca = 0.616, sb = -0.139, cb = 0.990;
+      float a = cb * P - p.x * sb * ca, b = p.x * sa, c = sb * sa * P - p.y * sb * ca, d = ca * P + p.y * sa;
+      vec2 q = vec2(p.x * P * d - b * p.y * P, a * p.y * P - c * p.x * P) / (a * d - b * c);
+      float r = length(q);
+      float hit = heard(r * 26.0), voice = tone(atan(q.y, q.x) / 6.2831853 * 12.0 + flow * 0.5) * hit;
+      q *= 1.0 - 0.09 * hit * smoothstep(0.03, 0.2, r); // the arms swell as it passes
+
+      vec4 light = turned(ring0, q, 150.0);
+      vec4 over = turned(ring1, q / 0.52, 64.0); light = over + light * (1.0 - over.a);
+      over = turned(ring2, q / 0.24, 24.0); light = over + light * (1.0 - over.a);
+      light.rgb *= 0.75 + 2.6 * hit + 2.6 * voice;
+      light.rgb += vec3(0.03, 0.34, 0.28) * hit * exp(-r * 3.0);
+
+      float eye = r / (0.1 * (1.0 + 0.16 * levels[0]));
+      vec4 hole = mix(vec4(0.004, 0.031, 0.027, 1.0), vec4(0.003, 0.03, 0.026, 0.75), smoothstep(0.22, 0.42, eye));
+      hole = mix(hole, vec4(0.37, 0.5, 0.475, 0.5) * (0.8 + 1.1 * levels[0]), smoothstep(0.42, 0.58, eye)) * smoothstep(1.0, 0.58, eye);
+      light = hole + light * (1.0 - min(1.0, hole.a));
+      color = vec4(light.rgb / (1.0 + light.rgb * 0.25), min(1.0, light.a));
+    }`;
+
+  // Pyro: a wall of fire. Loudness and notes set how high it burns, from the middle out; hits throw embers.
+  const FIRE_SHADER = `${SCENE_HEAD}
+    vec3 embers(vec2 uv, float wide, float speed, float every, float row) {
+      float up = uv.y + 0.52;
+      uv.x += 0.035 * sin(up * 7.0 + time * 0.8 + row) + 0.012 * sin(up * 23.0 - time * 1.9);
+      vec2 at = vec2(uv.x / wide, (time - up / speed) / every), cell = floor(at);
+      float id = hash(vec3(cell, row)), id2 = hash(vec3(cell, row + 1.0));
+      float age = time - (cell.y + 0.5) * every, loud = heard(age / 0.09);
+      vec2 p = vec2((fract(at.x) - 0.25 - 0.5 * id2) * wide, (0.5 - fract(at.y)) * speed * every);
+      float r = 0.0016 + 0.0034 * id2, d = length(p * vec2(1.0, 0.6));
+      float life = smoothstep(1.05, 0.15, up * (0.7 + 0.6 * id2)) * (0.65 + 0.35 * sin(time * 13.0 + id * 60.0));
+      float spark = smoothstep(r, r * 0.3, d) * 1.6 + 0.3 * exp(-d / r * 0.75);
+      return step(id, 0.1 + 0.9 * loud) * life * spark * mix(vec3(1.0, 0.36, 0.06), vec3(1.0, 0.78, 0.36), id2) * smoothstep(0.5, 0.3, abs(fract(at.x) - 0.5));
+    }
+    void main() {
+      vec2 uv = (gl_FragCoord.xy - 0.5 * size) / size.y;
+      float up = uv.y + 0.5, wide = size.x / size.y;
+      float loud = heard(abs(uv.x) * 11.0);
+      float sings = tone(uv.x / wide * 11.0 + 5.5);
+      float tall = 0.2 + 0.1 * grain(vec2(uv.x * 2.4, time * 0.35)) + loud * (0.2 + 0.42 * sings);
+
+      vec2 p = vec2(uv.x * 4.6, uv.y * 2.3 - flow * 0.72);
+      vec2 bent = vec2(cloud(p * 1.3 + 3.0), cloud(p * 1.3 + vec2(9.0, -flow * 0.3)));
+      float shape = smoothstep(0.24, 0.72, cloud(p + (bent - 0.5) * vec2(2.4, 1.5)) + 0.12 * (grain(p * vec2(7.0, 3.5) + bent * 9.0) - 0.5));
+      float climb = up / tall;
+      float hot = clamp((shape + 0.42) * (1.12 - climb * 0.55) - climb * 0.42, 0.0, 1.15) * (0.66 + 0.12 * loud);
+
+      vec3 light = mix(vec3(0.030, 0.006, 0.004), vec3(0.16, 0.022, 0.006), exp(-up * 2.2)); // the dark room
+      light += vec3(0.42, 0.10, 0.02) * exp(-up / (0.16 + 0.3 * loud)) * (0.45 + 0.9 * loud);
+      light += vec3(0.20, 0.05, 0.02) * pow(cloud(vec2(uv.x * 1.6, uv.y * 1.3 - flow * 0.16)), 2.0) * smoothstep(1.1, 0.2, up); // lit smoke
+      light += embers(uv, 0.07, 0.30, 0.2, 30.0) * 0.8 + embers(uv + 0.03, 0.12, 0.42, 0.24, 40.0) + embers(uv + 0.05, 0.05, 0.22, 0.2, 50.0) * 0.6;
+      light += vec3(1.75 * hot, 1.3 * pow(hot, 2.6), 0.9 * pow(hot, 6.0));
+      color = vec4(light / (1.0 + light * 0.3), 1.0);
+    }`;
+
   let themeFrame = null; // called every frame while the lyrics are open, for a theme that draws itself
 
-  function electroFx() {
-    const canvas = settingsEl("canvas", "ul-circuit");
-    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
+  // step: milliseconds between two levels. A long step keeps every level as it was when it passed (snap), so a
+  // bubble doesn't change size on its way up.
+  function sceneFx(shaderSource, step, snap, pictures = []) {
+    const canvas = settingsEl("canvas", "ul-scene");
+    const gl = canvas.getContext("webgl2", { alpha: pictures.length > 0, antialias: false });
     if (!gl) return []; // no graphics card: the plain colours stay
     const program = gl.createProgram();
     for (const [type, source] of [[gl.VERTEX_SHADER, `#version 300 es
-      void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }`], [gl.FRAGMENT_SHADER, CIRCUIT_SHADER]]) {
+      void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }`], [gl.FRAGMENT_SHADER, shaderSource]]) {
       const shader = gl.createShader(type);
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
@@ -1746,12 +1851,20 @@
     }
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      console.warn("[Upgraded Lyrics] Electro can't draw here:", gl.getProgramInfoLog(program));
+      console.warn("[Upgraded Lyrics] This theme can't draw here:", gl.getProgramInfoLog(program));
       return [];
     }
     gl.useProgram(program);
-    const [size, time, beat, levels, notes] = ["size", "time", "beat", "levels", "notes"].map((name) => gl.getUniformLocation(program, name));
-    const wave = { strength: 0, levels: new Float32Array(32), notes: new Float32Array(12) };
+    pictures.forEach((picture, i) => {
+      gl.activeTexture(gl.TEXTURE0 + i);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.uniform1i(gl.getUniformLocation(program, `ring${i}`), i);
+    });
+    const [size, time, flow, lag, beat, levels, notes] = ["size", "time", "flow", "lag", "beat", "levels", "notes"].map((name) => gl.getUniformLocation(program, name));
+    const wave = { strength: 0, flow: 8, at: performance.now(), levels: new Float32Array(32), notes: new Float32Array(12) };
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     let drawn = "";
     themeFrame = (progressMs) => {
@@ -1769,8 +1882,18 @@
       const strength = moving && S("beatBg") && isTrackPlaying() ? getBeatSensitivity() / 50 : 0;
       wave.strength += (strength - wave.strength) * 0.08; // settles when the music stops
       const music = musicSource();
-      // Every step away from the middle shows the music 26 ms earlier. The power keeps quiet parts low.
-      wave.levels.forEach((_, i) => { wave.levels[i] = Math.min(1.2, 1.6 * music.level(progressMs - i * 26) ** 2.2 * wave.strength); });
+      const newest = snap ? Math.floor(progressMs / step) * step : progressMs;
+      // Every level is the music one step earlier. The power keeps quiet parts low.
+      wave.levels.forEach((_, i) => {
+        const ms = newest - i * step;
+        const level = snap ? Math.max(...[0, 1, 2, 3].map((part) => music.level(ms + (part * step) / 4))) : music.level(ms);
+        wave.levels[i] = Math.min(1.2, 1.6 * level ** 2.2 * wave.strength);
+      });
+      const now = performance.now();
+      if (moving) wave.flow = (wave.flow + Math.min(0.1, (now - wave.at) / 1000) * (1 + 1.6 * wave.levels[0])) % 3600;
+      wave.at = now;
+      gl.uniform1f(flow, wave.flow);
+      gl.uniform1f(lag, (progressMs - newest) / step);
       const sounding = music.notes(progressMs) || Array(12).fill(1);
       const total = Math.hypot(...sounding) || 1;
       wave.notes.forEach((was, i) => { wave.notes[i] = was + (sounding[i] / total - was) * 0.25; });
@@ -1792,9 +1915,15 @@
     const fx = overlayEl.querySelector(".ul-theme-fx");
     if (fx.dataset.drawn === S("theme")) return;
     fx.dataset.drawn = S("theme");
-    fx.querySelector(".ul-circuit")?.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext(); // frees the graphics card now
+    fx.querySelector(".ul-scene")?.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext(); // frees the graphics card now
     themeFrame = null;
-    fx.replaceChildren(...({ electro: electroFx, hydro: hydroFx, vortex: vortexFx }[S("theme")]?.() || []));
+    fx.replaceChildren(...({
+      electro: () => sceneFx(CIRCUIT_SHADER, 26),
+      hydro: () => sceneFx(DEEP_SHADER, 160, true),
+      vortex: () => sceneFx(VOID_SHADER, 26, false, [
+        whirlRing("", 1600, 0.3, 0.98, 1500), whirlRing("", 1200, 0.2, 0.9, 900), whirlRing("", 900, 0.16, 0.85, 600)]),
+      pyro: () => sceneFx(FIRE_SHADER, 90, true),
+    }[S("theme")]?.() || []));
   }
 
   function ridgeSvg(color, light, rough) {
@@ -2032,7 +2161,7 @@
       [data-ul-theme="electro"] .ul-theme-fx {
         background: linear-gradient(100deg, #01215c, #03101f 55%, #1f3204);
       }
-      .ul-circuit {
+      .ul-scene {
         position: absolute;
         inset: 0;
         width: 100%;
@@ -2044,85 +2173,11 @@
           radial-gradient(75vmax 46vmax at 60% -12%, rgba(120, 222, 255, 0.75), rgba(30, 140, 220, 0.4) 45%, transparent),
           linear-gradient(180deg, rgba(8, 104, 176, 0.75), rgba(3, 52, 110, 0.72) 45%, rgba(1, 12, 34, 0.88));
       }
-      /* The water's surface, seen from below: a flat sheet tilted away overhead. */
-      .ul-hydro-surface {
-        position: absolute;
-        top: 0;
-        left: -100%;
-        width: 300%;
-        height: 110vh;
-        overflow: hidden;
-        transform-origin: 50% 0;
-        transform: perspective(70vh) rotateX(-56deg);
-        mask-image: linear-gradient(180deg, #000 10%, transparent 92%);
-      }
-      .ul-hydro-light {
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: 240vmax;
-        height: 240vmax;
-        opacity: 0.5;
-        animation: ul-ripple 46s linear infinite;
-        will-change: transform;
-      }
-      .ul-hydro-light.far {
-        width: 340vmax;
-        height: 340vmax;
-        opacity: 0.34;
-        animation-duration: 67s;
-        animation-direction: reverse;
-      }
-      @keyframes ul-ripple {
-        to { transform: translate(-25%, -25%); } /* one tile */
-      }
-      .ul-hydro-rays {
-        position: absolute;
-        inset: 0 -10%;
-        width: 120%;
-        height: 100%;
-        transform-origin: 60% 0;
-        animation: ul-sway 13s ease-in-out infinite alternate;
-        will-change: transform, opacity;
-      }
-      @keyframes ul-sway {
-        from { transform: skewX(-4deg); opacity: 0.55; }
-        to { transform: skewX(5deg); opacity: 1; }
-      }
-      [data-ul-theme="hydro"] .ul-theme-fx::before,
-      [data-ul-theme="hydro"] .ul-theme-fx::after {
-        content: "";
-        inset: 0 0 -900px;
-        background: ${bubbleSvg(16, 5)} 0 0 / 900px 900px;
-        animation: ul-embers 38s linear infinite;
-        will-change: transform;
-      }
-      [data-ul-theme="hydro"] .ul-theme-fx::after {
-        background-image: ${bubbleSvg(5, 13)};
-        background-position: 340px 0;
-        animation-duration: 21s;
-      }
 
       [data-ul-theme="pyro"] .ul-theme-fx {
         background:
           radial-gradient(90vmax 42vmax at 50% 112%, rgba(255, 120, 30, 0.62), rgba(214, 40, 10, 0.3) 48%, transparent),
           radial-gradient(50vmax 40vmax at 96% 0%, rgba(170, 24, 10, 0.4), transparent);
-      }
-      [data-ul-theme="pyro"] .ul-theme-fx::before,
-      [data-ul-theme="pyro"] .ul-theme-fx::after {
-        content: "";
-        inset: 0 0 -900px;
-        background: ${emberSvg(30, 2.4)} 0 0 / 900px 900px;
-        animation: ul-embers 30s linear infinite;
-        will-change: transform;
-      }
-      [data-ul-theme="pyro"] .ul-theme-fx::after {
-        background-image: ${emberSvg(10, 4.5)};
-        background-position: 300px 0;
-        animation-duration: 17s;
-      }
-      @keyframes ul-embers {
-        to { transform: translateY(-900px); }
       }
 
       [data-ul-theme="vortex"] .ul-theme-fx {
@@ -2130,45 +2185,6 @@
           radial-gradient(26vmax 17vmax at 64% 54%, rgba(120, 255, 226, 0.5), transparent),
           radial-gradient(78vmax 46vmax at 64% 54%, rgba(28, 200, 172, 0.55), rgba(8, 104, 108, 0.36) 45%, transparent),
           linear-gradient(200deg, rgba(3, 34, 44, 0.7), rgba(1, 12, 16, 0.8));
-      }
-      /* A whirlpool lying back at an angle; its rings turn faster towards the eye. */
-      .ul-whirl {
-        position: absolute;
-        top: 54%;
-        left: 64%;
-        width: 150vmax;
-        height: 150vmax;
-        margin: -75vmax 0 0 -75vmax;
-        transform: perspective(150vmax) rotateX(52deg) rotateY(-8deg);
-      }
-      .ul-whirl-ring {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        animation: ul-spin 150s linear infinite reverse;
-        will-change: transform;
-      }
-      .ul-whirl-ring.middle {
-        inset: 24%;
-        width: 52%;
-        height: 52%;
-        animation-duration: 64s;
-      }
-      .ul-whirl-ring.inner {
-        inset: 38%;
-        width: 24%;
-        height: 24%;
-        animation-duration: 24s;
-      }
-      .ul-whirl-eye {
-        position: absolute;
-        inset: 45%;
-        border-radius: 50%;
-        background: radial-gradient(closest-side, #010807 22%, rgba(1, 10, 9, 0.75) 42%, rgba(190, 255, 242, 0.5) 58%, transparent);
-      }
-      @keyframes ul-spin {
-        to { transform: rotate(360deg); }
       }
 
       [data-ul-theme="earth"] .ul-theme-fx {
@@ -2187,16 +2203,6 @@
       }
       [data-ul-theme="earth"] .ul-theme-fx::after {
         background: ${ridgeSvg("#0c0e07", "#242b15", 4)} bottom / 100% 21vh no-repeat;
-      }
-
-      .ul-reduce-motion .ul-theme-fx::before,
-      .ul-reduce-motion .ul-theme-fx::after {
-        animation: none;
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .ul-theme-fx *,
-        .ul-theme-fx::before,
-        .ul-theme-fx::after { animation: none !important; }
       }
 
       .ul-brand {
@@ -3986,7 +3992,6 @@
     return null;
   }
 
-
 function parseTtmlTime(value) {
   if (!value) return null;
 
@@ -4034,7 +4039,6 @@ function parseTtmlTime(value) {
 
   return null;
 }
-
 
   function parseTtml(ttml, syncType) {
     if (typeof ttml !== "string" || !ttml.trim()) return null;
@@ -5285,7 +5289,6 @@ function parseTtmlTime(value) {
     currentTrackUri = null;
     loadCurrentTrackLyrics();
   }
-
 
   function cleanLyrics(raw, track) {
     const cleaned = S("stripCredits") ? stripCredits(raw, track) : raw;

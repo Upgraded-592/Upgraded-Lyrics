@@ -1837,6 +1837,10 @@
         transition: opacity var(--ul-fade, 0.25s) ease;
       }
 
+      .ul-covers-spotify #main {
+        content-visibility: hidden;
+      }
+
       .ul-bg-art {
         position: absolute;
         inset: -12%;
@@ -5909,9 +5913,13 @@ function parseTtmlTime(value) {
   window.addEventListener("beforeunload", () => isOpen && setWindowButtons(true));
 
   let updateModeBtns = null; // set in createUI
+  let coverTimer = null;
   function openOverlay() {
     isOpen = true;
     overlayEl.classList.add("open");
+    // Once faded in, Spotify's own page can't be seen: stop drawing it, it took most of every frame.
+    clearTimeout(coverTimer);
+    coverTimer = setTimeout(() => document.documentElement.classList.add("ul-covers-spotify"), S("overlayFade") * 1000 + 50);
     updateModeBtns();
     if (S("hideWindowButtons")) setWindowButtons(false);
     loadCurrentTrackLyrics();
@@ -5921,6 +5929,8 @@ function parseTtmlTime(value) {
 
   function closeOverlay() {
     isOpen = false;
+    clearTimeout(coverTimer);
+    document.documentElement.classList.remove("ul-covers-spotify");
     overlayEl.classList.remove("open");
     if (localStorage.getItem(WINDOW_BUTTONS_HIDDEN_KEY)) setWindowButtons(true);
     cancelAnimationFrame(rafId);

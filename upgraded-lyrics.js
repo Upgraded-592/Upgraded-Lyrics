@@ -8,13 +8,30 @@
   window.__upgradedLyricsLoaded = true;
 
   // Wait for Spicetify APIs to be ready
+  let nudgeAt = 0;
+  let nudges = 0;
   while (
     !window.Spicetify ||
     !Spicetify.Player ||
     !Spicetify.Platform ||
-    !Spicetify.Playbar
+    !Spicetify.Playbar ||
+    !Spicetify.showNotification
   ) {
     await new Promise((resolve) => setTimeout(resolve, 150));
+    // When Spotify loads minimized or covered, its last script can arrive before Spicetify starts to wait
+    // for one more, and Spicetify never finishes. An empty script releases it.
+    if (document.readyState !== "complete") continue;
+    nudgeAt ||= Date.now() + 5000;
+    if (Date.now() < nudgeAt) continue;
+    nudgeAt = Date.now() + 5000;
+    (window.rspackChunk || window.rspackChunkclient_web || window.webpackChunkclient_web)?.push([[Symbol()], {}]);
+    // Still nothing: Spicetify crashed while loading hidden. A reload in view fixes that. Never reload a reloaded
+    // page, or this could loop; Spotify empties sessionStorage, so a mark there would not last.
+    if (++nudges > 1 && document.visibilityState === "visible" && window.Spicetify
+      && performance.getEntriesByType("navigation")[0]?.type === "navigate") {
+      location.reload();
+      return;
+    }
   }
 
   // ============================================================================
@@ -149,7 +166,10 @@
     next: ctrlSvg("M11.2 2.5H13v11h-1.8zM2.5 2.8v10.4a.6.6 0 0 0 .92.5L10.4 8.5a.6.6 0 0 0 0-1L3.42 2.3a.6.6 0 0 0-.92.5z"),
     play: ctrlSvg("M4.5 2.6v10.8a.7.7 0 0 0 1.06.6l8.7-5.4a.7.7 0 0 0 0-1.2L5.56 2a.7.7 0 0 0-1.06.6z"),
     pause: ctrlSvg("M4 2.5a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 .5.5v11a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1-.5-.5zM9 2.5a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 .5.5v11a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1-.5-.5z"),
+    add: ctrlSvg("M7.25 2.5h1.5v4.75h4.75v1.5H8.75v4.75h-1.5V8.75H2.5v-1.5h4.75z"),
+    added: ctrlSvg("M13.3 3.6l1.1 1.1-8 8L1.6 7.9l1.1-1.1 3.7 3.7z"),
   };
+  const spotifyIcon = (name) => ctrlSvg("").replace(/<path[^>]*>/, () => Spicetify.SVGIcons?.[name] || "");
 
   // Wipe position for fill f in [0,1] on the 300% soft-edge gradient: the soft band
   // (width = "Wipe edge softness") travels from just left of the text (fully dim) to just
@@ -1027,7 +1047,7 @@
       area.value = exportSettingsJson();
       try {
         await navigator.clipboard.writeText(area.value);
-        Spicetify.showNotification?.("Settings copied");
+        Spicetify.showNotification("Settings copied");
       } catch (_) {
         area.select(); // clipboard blocked: leave it selected for Ctrl+C
       }
@@ -1036,10 +1056,10 @@
     applyBtn.addEventListener("click", () => {
       try {
         const n = importSettingsJson(area.value);
-        Spicetify.showNotification?.(`Applied ${n} settings`);
+        Spicetify.showNotification(`Applied ${n} settings`);
         area.value = exportSettingsJson();
       } catch (_) {
-        Spicetify.showNotification?.("That text isn't valid settings JSON", true);
+        Spicetify.showNotification("That text isn't valid settings JSON", true);
       }
     });
     const resetBtn = settingsEl("button", "ul-btn ul-set-danger", "Reset everything");
@@ -1047,7 +1067,7 @@
     resetBtn.addEventListener("click", () => {
       resetSettings(SETTINGS_TREE);
       area.value = exportSettingsJson();
-      Spicetify.showNotification?.("Settings reset to defaults");
+      Spicetify.showNotification("Settings reset to defaults");
     });
     actions.append(copyBtn, applyBtn, resetBtn);
     page.append(area, actions);
@@ -1650,6 +1670,44 @@
         background: radial-gradient(circle at 50% 28%, #ffffff, #dfe5e2 72%);
         box-shadow: inset 0 1px 0 #ffffff, inset 0 -3px 6px rgba(0, 0, 0, 0.12),
           0 2px 3px rgba(0, 0, 0, 0.35), 0 14px 28px -10px rgba(0, 0, 0, 0.6);
+      }
+
+      .ul-ctrl-btn.small {
+        position: relative;
+        width: 36px;
+        height: 36px;
+      }
+      .ul-ctrl-btn.on {
+        color: var(--ul-accent);
+      }
+      .ul-ctrl-btn.on::after {
+        content: "";
+        position: absolute;
+        bottom: 4px;
+        width: 4px;
+        height: 4px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .ul-ctrl-btn:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      /* The playlist list is a real select, laid invisibly over its button. */
+      .ul-ctrl-btn select {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        opacity: 0;
+        cursor: pointer;
+      }
+      .ul-ctrl-btn select option {
+        background: #1b1f1d;
+        color: #ffffff;
+      }
+      .ul-ctrl-btn:has(select:focus-visible) {
+        outline: 2px solid var(--ul-accent);
+        outline-offset: 2px;
       }
 
       .ul-ctrl-btn svg {
@@ -2492,9 +2550,12 @@
             <div class="ul-track-artist" id="ul-track-artist"></div>
           </div>
           <div class="ul-controls">
+            <button class="ul-ctrl-btn small" id="ul-shuffle-btn" title="Shuffle" aria-label="Shuffle">${spotifyIcon("shuffle")}</button>
             <button class="ul-ctrl-btn" id="ul-prev-btn" title="Previous" aria-label="Previous">${CTRL_ICONS.prev}</button>
             <button class="ul-ctrl-btn play" id="ul-play-btn" title="Play / Pause" aria-label="Play">${CTRL_ICONS.play}</button>
             <button class="ul-ctrl-btn" id="ul-next-btn" title="Next" aria-label="Next">${CTRL_ICONS.next}</button>
+            <button class="ul-ctrl-btn small" id="ul-repeat-btn" title="Repeat" aria-label="Repeat">${spotifyIcon("repeat")}</button>
+            <span class="ul-ctrl-btn small" id="ul-playlist-btn" title="Add to playlist"><span>${CTRL_ICONS.add}</span><select aria-label="Add this song to a playlist"></select></span>
           </div>
           <label class="ul-timing-wrap" title="Positive = earlier, Negative = later">
             <span>Sync</span>
@@ -2656,6 +2717,73 @@
       }, 0);
     });
     updatePlayBtn();
+
+    const shuffleBtn = overlayEl.querySelector("#ul-shuffle-btn");
+    const repeatBtn = overlayEl.querySelector("#ul-repeat-btn");
+    if (!Spicetify.Player.getShuffle) overlayEl.querySelectorAll(".ul-ctrl-btn.small").forEach((b) => (b.style.display = "none")); // UBAR
+    updateModeBtns = () => {
+      const can = Spicetify.Player.data?.restrictions || {}; // Spotify locks both during autoplay
+      const shuffle = !!Spicetify.Player.getShuffle?.();
+      const repeat = Spicetify.Player.getRepeat?.() || 0; // 0 off, 1 all, 2 this song
+      shuffleBtn.classList.toggle("on", shuffle);
+      shuffleBtn.setAttribute("aria-pressed", shuffle);
+      shuffleBtn.disabled = can.canToggleShuffle === false;
+      shuffleBtn.title = shuffleBtn.disabled ? "Spotify doesn't allow shuffle for this queue" : `Shuffle: ${shuffle ? "on" : "off"}`;
+      repeatBtn.classList.toggle("on", repeat > 0);
+      repeatBtn.innerHTML = spotifyIcon(repeat === 2 ? "repeat-once" : "repeat");
+      repeatBtn.disabled = can.canToggleRepeatContext === false && can.canToggleRepeatTrack === false;
+      repeatBtn.title = repeatBtn.disabled ? "Spotify doesn't allow repeat for this queue" : ["Repeat: off", "Repeat: all", "Repeat: this song"][repeat];
+      repeatBtn.setAttribute("aria-label", repeatBtn.title);
+    };
+    shuffleBtn.addEventListener("click", () => Spicetify.Player.toggleShuffle());
+    repeatBtn.addEventListener("click", () => Spicetify.Player.toggleRepeat());
+    Spicetify.Player.origin?._events.addListener("update", () => setTimeout(updateModeBtns, 0));
+    updateModeBtns();
+
+    // Add to playlist: lists the playlists this account may add to.
+    const playlistBtn = overlayEl.querySelector("#ul-playlist-btn");
+    const playlistSel = playlistBtn.querySelector("select");
+    let addedTimer = null;
+    const fillPlaylists = async () => {
+      const inFolders = (items) => items.flatMap((i) => (i.type === "folder" ? inFolders(i.items || []) : i));
+      const root = await Spicetify.Platform.RootlistAPI.getContents();
+      const lists = inFolders(root.items).filter((i) => i.type === "playlist" && i.canAdd);
+      const top = new Option(lists.length ? "Add to playlist" : "No playlists of yours yet", "");
+      top.disabled = true;
+      playlistSel.replaceChildren(top, ...lists.map((l) => new Option(l.name, l.uri)));
+      playlistSel.selectedIndex = 0;
+    };
+    const refillPlaylists = () => fillPlaylists().catch((err) => console.warn("[Upgraded Lyrics] Playlists failed to load:", err));
+    playlistBtn.addEventListener("pointerenter", refillPlaylists);
+    playlistSel.addEventListener("focus", () => playlistSel.length || refillPlaylists()); // for the keyboard; never while the list is open
+    playlistSel.addEventListener("change", async () => {
+      const { value: uri, text: name } = playlistSel.selectedOptions[0];
+      const song = Spicetify.Player.data?.item?.uri;
+      playlistSel.selectedIndex = 0;
+      if (!uri || !song) return;
+      const icon = playlistBtn.firstElementChild;
+      let said = `Added to ${name}`;
+      let failed = false;
+      try {
+        const { items } = await Spicetify.Platform.PlaylistAPI.getContents(uri);
+        if (items.some((i) => i.uri === song)) said = `Already in ${name}`;
+        else await Spicetify.Platform.PlaylistAPI.add(uri, [song], { after: "end" });
+      } catch (err) {
+        console.warn("[Upgraded Lyrics] Adding to the playlist failed:", err);
+        said = `Couldn't add to ${name}`;
+        failed = true;
+      }
+      Spicetify.showNotification(said, failed);
+      playlistBtn.title = said;
+      icon.innerHTML = failed ? CTRL_ICONS.add : CTRL_ICONS.added;
+      playlistBtn.classList.toggle("on", !failed);
+      clearTimeout(addedTimer);
+      addedTimer = setTimeout(() => {
+        icon.innerHTML = CTRL_ICONS.add;
+        playlistBtn.classList.remove("on");
+        playlistBtn.title = "Add to playlist";
+      }, 2500);
+    });
 
     const timingSlider = overlayEl.querySelector("#ul-timing-slider");
     const timingVal = overlayEl.querySelector("#ul-timing-val");
@@ -3430,7 +3558,7 @@ function parseTtmlTime(value) {
     // Platform copyright notices (e.g. Tencent Music's)
     if (S("creditNotices") && /著作权|著作權|版权所有|未经.{0,12}许可|歌词贡献/.test(t)) return true;
     // "Song Title - Artist" header built from this track's own title
-    const title = (track?.title || "").toLowerCase().trim();
+    const title = bareTitle(track?.title).toLowerCase().trim();
     if (S("creditTitleLine") && title && lc.includes(title) && /\s[-–—]\s/.test(lc)) return true;
     return false;
   }
@@ -3499,6 +3627,12 @@ function parseTtmlTime(value) {
       return typeof body === "string" ? body : JSON.stringify(body);
     }
   }
+  // CosmosAsync goes through Spicetify's proxy but hands over JSON only, so binary replies ask the proxy itself.
+  async function proxyBytes(url) {
+    const proxy = localStorage.getItem("spicetify:corsProxyTemplate") ?? "https://cors-proxy.spicetify.app/{url}";
+    const res = await fetch(proxy.replace("{url}", () => url));
+    return res.ok ? new Uint8Array(await res.arrayBuffer()) : null;
+  }
   async function directJson(url, headers) {
     const text = await directText(url, headers);
     try {
@@ -3515,6 +3649,21 @@ function parseTtmlTime(value) {
     b = normKey(b);
     return !!a && !!b && (a === b || a.includes(b) || b.includes(a));
   };
+  // The title without "(feat. X)", "(Explicit)", "- Remastered 2011" and the like, which every service writes its own way.
+  const bareTitle = (t) => String(t || "")
+    .replace(/\s*[([（【](?:(?:feat|ft|with|from|explicit|clean)\b|[^)\]）】]*\bremaster)[^)\]）】]*[)\]）】]/gi, "")
+    .replace(/\s+-\s+(?:(?:feat|ft|with|from)\b|.*\bremaster).*$/i, "");
+  // The search results that are this recording, best first. read(song) gives [title, artists, seconds].
+  const sameSongs = (songs, track, read) => songs
+    .map((song) => {
+      const [title, artists, seconds] = read(song);
+      return { song, title, artists, off: track.durationSec && seconds > 0 ? Math.abs(seconds - track.durationSec) : 0 };
+    })
+    .filter((c) => normKey(bareTitle(c.title)) && normKey(bareTitle(c.title)) === normKey(bareTitle(track.title)) &&
+      track.artists.split(",").some((a) => sameText(a, c.artists)) && c.off <= 5)
+    .sort((a, b) => (normKey(b.title) === normKey(track.title)) - (normKey(a.title) === normKey(track.title)) || a.off - b.off)
+    .map((c) => c.song);
+  const songQuery = (track) => `${track.artists} ${bareTitle(track.title)}`;
   const base64Bytes = (s) => Uint8Array.from(atob(s.replace(/\s+/g, "")), (c) => c.charCodeAt(0));
   const utf8 = (bytes) => new TextDecoder().decode(bytes);
 
@@ -3697,15 +3846,16 @@ function parseTtmlTime(value) {
   const qqCall = (payload) => directJson(`https://u.y.qq.com/cgi-bin/musicu.fcg?data=${enc(JSON.stringify(payload))}`, QQ_HEADERS);
   const qqArtists = (song) => (song.singer || []).map((s) => s.name).join(" ");
 
-  async function qqSearch(query) {
+  async function qqSearch(track) {
     const root = await qqCall({
-      req_1: { module: "music.search.SearchCgiService", method: "DoSearchForQQMusicDesktop", param: { num_per_page: 8, page_num: 1, query, search_type: 0 } },
+      req_1: { module: "music.search.SearchCgiService", method: "DoSearchForQQMusicDesktop", param: { num_per_page: 8, page_num: 1, query: songQuery(track), search_type: 0 } },
     });
     const list = root?.req_1?.data?.body?.song?.list;
     if (list?.length) return list;
-    // The main search is sometimes throttled; the suggestion box still answers.
-    const box = await directJson(`https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${enc(query)}&format=json`, QQ_HEADERS);
-    const mids = [...new Set((box?.data?.song?.itemlist || []).map((i) => i.mid).filter(Boolean))];
+    // The main search is often throttled; the suggestion box still answers. Some songs need the title first, some the artist.
+    const boxes = await Promise.all([`${bareTitle(track.title)} ${track.artists.split(",")[0]}`, songQuery(track)].map((query) =>
+      directJson(`https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=${enc(query)}&format=json`, QQ_HEADERS).catch(() => null)));
+    const mids = [...new Set(boxes.flatMap((box) => box?.data?.song?.itemlist || []).map((i) => i.mid).filter(Boolean))];
     if (!mids.length) return [];
     const details = await qqCall({
       comm: { ct: "19", cv: "1859", uin: "0" },
@@ -3715,8 +3865,8 @@ function parseTtmlTime(value) {
   }
 
   async function fetchQQ(track) {
-    for (const song of await qqSearch(`${track.artists} ${track.title}`)) {
-      if (!song.mid || normKey(song.name) !== normKey(track.title) || !sameText(qqArtists(song), track.artists)) continue;
+    for (const song of sameSongs(await qqSearch(track), track, (s) => [s.name, qqArtists(s), s.interval])) {
+      if (!song.mid) continue;
       const info = await qqCall({
         comm: { ct: "19", cv: "1873", uin: "0" },
         req: { module: "music.musichallSong.PlayLyricInfo", method: "GetPlayLyricInfo", param: { songMID: song.mid, qrc: 1, qrc_t: 0, trans: 1, roma: 1, crypt: 1 } },
@@ -3920,15 +4070,14 @@ function parseTtmlTime(value) {
   }
 
   async function fetchKugou(track) {
-    const keyword = `${track.artists} ${track.title}`;
-    const search = await directJson(`https://mobileservice.kugou.com/api/v3/search/song?format=json&keyword=${enc(keyword)}&page=1&pagesize=8`);
-    for (const song of search?.data?.info || []) {
-      if (!song.hash || !sameText(song.songname, track.title) || !sameText(song.singername, track.artists)) continue;
-      let duration = Number(song.duration) || 0;
-      if (duration <= 0 && track.durationSec) duration = track.durationSec;
-      if (track.durationSec && duration > 0 && Math.abs(duration - track.durationSec) > 15) continue; // a different recording
+    const keyword = songQuery(track);
+    // mobileservice.kugou.com, the usual search, finds nothing when asked through the proxy.
+    const search = await directJson(`https://songsearch.kugou.com/song_search_v2?keyword=${enc(keyword)}&page=1&pagesize=8&platform=WebFilter&format=json`);
+    for (const song of sameSongs(search?.data?.lists || [], track, (s) => [s.SongName, s.SingerName, s.Duration])) {
+      if (!song.FileHash) continue;
+      const duration = Number(song.Duration) || track.durationSec || 0;
       const found = await directJson(
-        `https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=${enc(keyword)}&duration=${duration * 1000}&hash=${enc(song.hash)}`
+        `https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=${enc(keyword)}&duration=${duration * 1000}&hash=${enc(song.FileHash)}`
       );
       for (const c of found?.candidates || []) {
         if (!c.id || !c.accesskey) continue;
@@ -3953,12 +4102,17 @@ function parseTtmlTime(value) {
   }
 
   // ---- Kuwo ----
-  // Word sync (LRCX) comes from newlyric.kuwo.cn as zlib binary, which a text request mangles; it
-  // works where the host decodes it (UBAR's proxy). Elsewhere it parses to nothing and line sync is used.
+  // Word sync (LRCX) comes from newlyric.kuwo.cn: a text header, then zlib, Base64, XOR with the key, GB18030.
   const KUWO_KEY = "yeelion";
   const kuwoLrcxUrl = (id) => "https://newlyric.kuwo.cn/newlyric.lrc?" +
     btoa(String.fromCharCode(...[...`user=12345,web,web,web&requester=localhost&req=1&rid=MUSIC_${id}&lrcx=1`]
       .map((c, i) => c.charCodeAt(0) ^ KUWO_KEY.charCodeAt(i % KUWO_KEY.length)))); // raw: escaped Base64 is refused
+  async function fetchKuwoLrcx(id) {
+    const bytes = await proxyBytes(kuwoLrcxUrl(id));
+    const at = bytes ? bytes.findIndex((b, i) => b === 13 && bytes[i + 1] === 10 && bytes[i + 2] === 13 && bytes[i + 3] === 10) : -1;
+    const packed = at < 0 ? null : await inflateText(bytes.subarray(at + 4));
+    return packed && new TextDecoder("gb18030").decode(base64Bytes(packed).map((b, i) => b ^ KUWO_KEY.charCodeAt(i % KUWO_KEY.length)));
+  }
   // [kuwo:<octal>] gives k1,k2; a word <a,b> starts (a+b)/2k1 ms into its line and lasts |a-b|/2k2 ms.
   function parseKuwoLrcx(text) {
     const key = /\[kuwo:([0-7]+)\]/.exec(text || "");
@@ -3987,22 +4141,18 @@ function parseTtmlTime(value) {
     }
     return words;
   }
-  const KUWO_CUT = /伴奏|片段|现场|翻唱|铃声|DJ版|试听/;
   const kuwoText = (s) => String(s || "").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").trim();
   async function fetchKuwo(track) {
     const q = new URLSearchParams({
       vipver: "1", client: "kt", ft: "music", cluster: "0", strategy: "2012", encoding: "utf8", rformat: "json",
-      mobi: "1", issubtitle: "1", show_copyright_off: "1", pn: "0", rn: "8", all: `${track.artists} ${track.title}`,
+      mobi: "1", issubtitle: "1", show_copyright_off: "1", pn: "0", rn: "8", all: songQuery(track),
     });
     const search = await directJson(`https://www.kuwo.cn/search/searchMusicBykeyWord?${q}`);
-    const songs = (search?.abslist || []).filter((s) => {
-      const title = kuwoText(s.SONGNAME || s.NAME);
-      return normKey(title) === normKey(track.title) && sameText(kuwoText(s.ARTIST), track.artists) && !(KUWO_CUT.test(title) && !KUWO_CUT.test(track.title));
-    });
+    const songs = sameSongs(search?.abslist || [], track, (s) => [kuwoText(s.SONGNAME || s.NAME), kuwoText(s.ARTIST), Number(s.DURATION)]);
     for (const song of songs.slice(0, 3)) {
       const id = String(song.MUSICRID || song.DC_TARGETID || "").replace(/^MUSIC_/i, "");
       if (!id) continue;
-      const words = parseKuwoLrcx(await directText(kuwoLrcxUrl(id)).catch(() => null));
+      const words = parseKuwoLrcx(await fetchKuwoLrcx(id).catch(() => null) || await directText(kuwoLrcxUrl(id)).catch(() => null)); // the second is for UBAR, whose proxy decodes it
       if (words.length) return rejectPlaceholder(karaokeToLyrics({ words, isWordSynced: true }, "KUWO"), track);
       const data = await directJson(`https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=${enc(id)}&httpsStatus=1`);
       const lines = (data?.data?.lrclist || [])
@@ -4911,9 +5061,11 @@ function parseTtmlTime(value) {
   if (localStorage.getItem(WINDOW_BUTTONS_HIDDEN_KEY)) setWindowButtons(true);
   window.addEventListener("beforeunload", () => isOpen && setWindowButtons(true));
 
+  let updateModeBtns = null; // set in createUI
   function openOverlay() {
     isOpen = true;
     overlayEl.classList.add("open");
+    updateModeBtns();
     if (S("hideWindowButtons")) setWindowButtons(false);
     loadCurrentTrackLyrics();
     cancelAnimationFrame(rafId);

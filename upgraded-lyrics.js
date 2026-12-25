@@ -229,6 +229,7 @@
         peakAt: (s.start + (s.loudness_max_time || 0)) * 1000,
         lStart: s.loudness_start,
         lMax: s.loudness_max,
+        notes: s.pitches, // how strongly each of the 12 notes sounds, 0..1
       }));
       // Normalise between the 10th-percentile and the loudest peak so quiet tracks still pulse.
       const peaks = segs.map((s) => s.lMax).sort((a, b) => a - b);
@@ -243,16 +244,22 @@
     }
   }
 
+  // Index of the last item that has started at ms (0 before the first).
+  function lastStarted(items, ms) {
+    let lo = 0, hi = items.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (items[mid].start <= ms) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+
   // 0..1 loudness at ms: rises to each segment's peak, then decays toward the next segment's start.
   function loudnessAt(ms) {
     const env = audioEnvelope;
     if (!env) return null;
     const { segs } = env;
-    let lo = 0, hi = segs.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (segs[mid].start <= ms) lo = mid; else hi = mid - 1;
-    }
+    const lo = lastStarted(segs, ms);
     const s = segs[lo];
     const next = segs[lo + 1];
     let db;
@@ -265,6 +272,34 @@
     }
     const n = (db - env.floor) / Math.max(1, env.ceil - env.floor);
     return Math.min(1, Math.max(0, n));
+  }
+
+  // What Electro's wave follows. Spotify has no analysis for some songs: then it is the singing,
+  // one hit for each word (or line).
+  let sung = { lyrics: null, hits: [] };
+  function musicSource() {
+    if (audioEnvelope?.uri === currentTrackUri) {
+      // songOffsetMs corrects the lyrics, not the music.
+      return { level: (ms) => loudnessAt(ms - songOffsetMs), notes: (ms) => audioEnvelope.segs[lastStarted(audioEnvelope.segs, ms - songOffsetMs)].notes };
+    }
+    if (sung.lyrics !== currentLyrics) {
+      const starts = currentLyrics?.type === "static" ? [] : (currentLyrics?.lines || []).flatMap((line) => {
+        const words = allWords(line);
+        return (words.length ? words : [line]).map((part) => ({ start: part.startTimeMs }));
+      });
+      sung = { lyrics: currentLyrics, hits: starts.filter((hit) => hit.start >= 0).sort((a, b) => a.start - b.start) };
+    }
+    const { hits } = sung;
+    return {
+      level: (ms) => {
+        const since = hits.length ? ms - hits[lastStarted(hits, ms)].start : -1;
+        return since < 0 ? 0 : 0.85 * Math.min(1, since / 50) * Math.exp(-since / 700);
+      },
+      notes: (ms) => {
+        const word = lastStarted(hits, ms);
+        return Array.from({ length: 12 }, (_, note) => Math.abs(Math.sin(word * 7.3 + note * 2.1)));
+      },
+    };
   }
 
   function updateGapRows(progressMs) {
@@ -1620,7 +1655,7 @@
   // data runs along them all the time, and a live arc crosses the horizon.
   const CIRCUIT_SHADER = `#version 300 es
     precision highp float;
-    uniform vec2 size; uniform float time; uniform float beat; out vec4 color;
+    uniform vec2 size; uniform float time; uniform float beat; uniform float levels[32]; uniform float notes[12]; out vec4 color;
     const vec3 BLUE = vec3(0.0, 0.38, 0.88), GREEN = vec3(0.66, 0.925, 0.11);
     float hash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
     float noise(float x, float row) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(hash(vec3(i, row, 7.0)), hash(vec3(i + 1.0, row, 7.0)), f) - 0.5; }
@@ -1674,13 +1709,22 @@
       vec3 light = tint * (trace * 0.62 + glow * 0.13 + pad * 0.95 + grid * 0.12) * (1.0 + beat) * fog;
       light += (tint * 1.7 + 0.55 * smoothstep(0.3, 1.0, comet) * step(off, 0.012 + soft)) * data * (1.0 + beat * 0.8) * (fog * 0.8 + 0.2 * exp(-away * 0.1) * smoothstep(0.0, 0.03, abs(rise)));
 
-      // The horizon: haze, and two arcs that never stop moving.
+      // The horizon: haze and three live strands. Each hit starts in the middle and runs out to both sides,
+      // and the notes that sound decide the shape.
+      float reach = min(abs(uv.x - 0.1) * 34.0, 30.99);
+      int spot = int(reach);
+      float loud = mix(levels[max(spot - 1, 0)] + levels[spot] * 2.0 + levels[spot + 1], levels[spot] + levels[spot + 1] * 2.0 + levels[min(spot + 2, 31)], fract(reach)) / 4.0;
       vec3 sky = mix(BLUE * 1.15, GREEN * 0.8, smoothstep(-0.6, 0.8, uv.x));
-      light += sky * exp(-abs(rise) * 11.0) * (0.3 + 0.3 * beat);
-      for (float i = 0.0; i < 2.0; i++) {
-        float across = uv.x + i * 5.0 + time * (0.22 - 0.5 * i), crackle = time * (5.0 + 2.0 * i), shape = i * 5000.0 + floor(crackle) * 3.0;
-        float bolt = abs(rise - mix(arc(across, shape), arc(across, shape + 3.0), fract(crackle)) * (0.05 + 0.04 * beat));
-        light += (sky * 1.3 + 0.25) * (0.0016 / (bolt + 0.0012)) * (0.34 + 0.3 * beat);
+      light += sky * (exp(-abs(rise) * 11.0) * 0.3 + exp(-abs(rise) / (0.02 + 0.08 * loud)) * 0.6 * loud);
+      for (float i = 0.0; i < 3.0; i++) {
+        float across = uv.x + i * 5.0 + time * (0.22 - 0.25 * i), crackle = time * (5.0 + 2.0 * i), shape = i * 5000.0 + floor(crackle) * 3.0;
+        float height = mix(arc(across, shape), arc(across, shape + 3.0), fract(crackle)) * (0.045 + 0.05 * loud);
+        for (int n = 0; n < 12; n++) {
+          float note = float(n);
+          height += notes[n] * sin(uv.x * (6.0 + note * 4.3) - time * (2.0 + note * 0.7) + note * 1.7 + i * 1.1) * loud * (0.1 - 0.026 * i);
+        }
+        float bolt = abs(rise - height) / sqrt(1.0 + pow(dFdx(height) * size.y, 2.0)); // as thick on a steep part as on a flat one
+        light += (sky * 1.3 + 0.25) * (0.0016 / (bolt + 0.0012)) * (0.3 + 0.55 * loud) * (1.0 - 0.25 * i);
       }
       light += vec3(0.0, 0.028, 0.07);
       color = vec4(light / (1.0 + light * 0.35), 1.0);
@@ -1706,10 +1750,11 @@
       return [];
     }
     gl.useProgram(program);
-    const [size, time, beat] = ["size", "time", "beat"].map((name) => gl.getUniformLocation(program, name));
+    const [size, time, beat, levels, notes] = ["size", "time", "beat", "levels", "notes"].map((name) => gl.getUniformLocation(program, name));
+    const wave = { strength: 0, levels: new Float32Array(32), notes: new Float32Array(12) };
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     let drawn = "";
-    themeFrame = () => {
+    themeFrame = (progressMs) => {
       const scale = Math.min(0.8, 1600 / innerWidth); // sharp enough, and a 4K screen costs no more
       const [w, h] = [Math.round(innerWidth * scale), Math.round(innerHeight * scale)];
       const moving = !S("reduceMotion") && !still.matches;
@@ -1721,10 +1766,20 @@
       gl.uniform2f(size, w, h);
       gl.uniform1f(time, moving ? (performance.now() / 1000) % 3600 : 8);
       gl.uniform1f(beat, moving ? Math.min(1, beatLevel * 1.4) : 0);
+      const strength = moving && S("beatBg") && isTrackPlaying() ? getBeatSensitivity() / 50 : 0;
+      wave.strength += (strength - wave.strength) * 0.08; // settles when the music stops
+      const music = musicSource();
+      // Every step away from the middle shows the music 26 ms earlier. The power keeps quiet parts low.
+      wave.levels.forEach((_, i) => { wave.levels[i] = Math.min(1.2, 1.6 * music.level(progressMs - i * 26) ** 2.2 * wave.strength); });
+      const sounding = music.notes(progressMs) || Array(12).fill(1);
+      const total = Math.hypot(...sounding) || 1;
+      wave.notes.forEach((was, i) => { wave.notes[i] = was + (sounding[i] / total - was) * 0.25; });
+      gl.uniform1fv(levels, wave.levels);
+      gl.uniform1fv(notes, wave.notes);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       drawn = moving ? "" : `${w} ${h}`;
     };
-    themeFrame();
+    themeFrame(getSmoothProgressMs());
     canvas.addEventListener("webglcontextlost", () => setTimeout(() => {
       if (!canvas.isConnected) return; // we let go of it ourselves
       overlayEl.querySelector(".ul-theme-fx").dataset.drawn = "";
@@ -5606,7 +5661,7 @@ function parseTtmlTime(value) {
       lastSyncFrame = now;
     }
     updateBeatReaction(getSmoothProgressMs());
-    themeFrame?.();
+    themeFrame?.(getSmoothProgressMs());
 
     if (currentLyrics && currentLyrics.type !== "static") {
       const lines = currentLyrics.lines;

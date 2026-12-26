@@ -417,19 +417,48 @@
     // corrupt store: start from defaults
   }
 
-  // A theme is a set of setting defaults (anything the user changed still wins) plus the styles under
-  // [data-ul-theme]. "song" is filled from each cover by tintFromCover.
+  // A theme is a set of setting defaults (anything the user changed still wins), a background (scene), an interface
+  // (shape) and two colours. Its lyric font is the interface's too. tintFromCover fills "song" from each cover.
   const THEMES = {
-    classic: {},
-    song: {},
-    glass: { glowColor: "#8fd0ff", activeHaloColor: "#8fd0ff", bgColor: "#10141c", bgBlur: 30, bgBright: 0.72, bgSat: 1.5, vigEdge: 0.3, vigWash: 0.8 },
-    electro: { glowColor: "#a8ec1c", activeHaloColor: "#2b82ff", activeHaloA: 0.45, sungColor: "#fbfff0", dotColor: "#dcf7a0", bgColor: "#03101f", vigEdge: 0.35, vigWash: 0.9,
+    classic: { scene: "art", shape: "classic", main: "#1ed760", second: "#4da3ff" },
+    song: { scene: "song", shape: "song", coverRadius: 3 },
+    glass: { scene: "art", shape: "glass", main: "#8fd0ff", second: "#c9b6ff", glowColor: "#8fd0ff", activeHaloColor: "#8fd0ff", bgColor: "#10141c", bgBlur: 30, bgBright: 0.72, bgSat: 1.5, vigEdge: 0.3, vigWash: 0.8,
+      coverRadius: 20, fontFamily: "'Segoe UI Variable Display', 'Segoe UI', sans-serif" },
+    electro: { scene: "electro", shape: "electro", main: "#a8ec1c", second: "#0061e0", // UBAR green and blue
+      glowColor: "#a8ec1c", activeHaloColor: "#2b82ff", activeHaloA: 0.45, sungColor: "#fbfff0", dotColor: "#dcf7a0", bgColor: "#03101f", vigEdge: 0.35, vigWash: 0.9,
       upcomingOpacity: 0.55, fontFamily: "Bahnschrift, 'DIN Alternate', sans-serif", letterSpacing: 0 },
-    hydro: { glowColor: "#2f9dff", activeHaloColor: "#2f9dff", activeHaloA: 0.3, sungColor: "#f2faff", dotColor: "#c4e8ff", bgColor: "#03121f", bgGray: 0.9, bgBright: 0.28, vigEdge: 0.3, vigWash: 0.7, upcomingOpacity: 0.5 },
-    pyro: { glowColor: "#ff6a1f", activeHaloColor: "#ff6a1f", activeHaloA: 0.3, sungColor: "#fff7ee", dotColor: "#ffd2a8", bgColor: "#140504", bgGray: 0.9, bgBright: 0.28, upcomingOpacity: 0.55 },
-    vortex: { glowColor: "#22cfae", activeHaloColor: "#22cfae", activeHaloA: 0.3, sungColor: "#f0fffb", dotColor: "#b9f7e8", bgColor: "#03110f", bgGray: 0.9, bgBright: 0.24, vigEdge: 0.25, vigWash: 0.6, upcomingOpacity: 0.55 },
-    earth: { glowColor: "#c98a2b", activeHaloColor: "#c98a2b", activeHaloA: 0.3, sungColor: "#fffaf0", dotColor: "#f0d9a6", bgColor: "#0f0d07", bgGray: 0.9, bgBright: 0.3 },
+    hydro: { scene: "hydro", shape: "hydro", main: "#45b6ff", second: "#ffd440", glowColor: "#2f9dff", activeHaloColor: "#2f9dff", activeHaloA: 0.3, sungColor: "#f2faff", dotColor: "#c4e8ff", bgColor: "#03121f", bgGray: 0.9, bgBright: 0.28, vigEdge: 0.3, vigWash: 0.7, upcomingOpacity: 0.5,
+      coverRadius: 26, fontFamily: "Candara, Optima, sans-serif", letterSpacing: 0 },
+    pyro: { scene: "pyro", shape: "pyro", main: "#ff8a3d", second: "#d6280a", glowColor: "#ff6a1f", activeHaloColor: "#ff6a1f", activeHaloA: 0.3, sungColor: "#fff7ee", dotColor: "#ffd2a8", bgColor: "#140504", bgGray: 0.9, bgBright: 0.28, upcomingOpacity: 0.55,
+      coverRadius: 2, fontFamily: "'Franklin Gothic Medium', 'Arial Narrow', sans-serif", fontWeight: "500", letterSpacing: 0 },
+    vortex: { scene: "vortex", shape: "vortex", main: "#3fe0c0", second: "#0f8f86", glowColor: "#22cfae", activeHaloColor: "#22cfae", activeHaloA: 0.3, sungColor: "#f0fffb", dotColor: "#b9f7e8", bgColor: "#03110f", bgGray: 0.9, bgBright: 0.24, vigEdge: 0.25, vigWash: 0.6, upcomingOpacity: 0.55,
+      coverRadius: 22, fontFamily: "'Segoe UI Variable Display', 'Segoe UI', sans-serif", letterSpacing: 0 },
+    earth: { scene: "earth", shape: "earth", main: "#dba94a", second: "#6d7a35", glowColor: "#c98a2b", activeHaloColor: "#c98a2b", activeHaloA: 0.3, sungColor: "#fffaf0", dotColor: "#f0d9a6", bgColor: "#0f0d07", bgGray: 0.9, bgBright: 0.3,
+      coverRadius: 6, fontFamily: "'Palatino Linotype', Palatino, 'Book Antiqua', serif", fontWeight: "700", letterSpacing: -0.01 },
   };
+
+  // Backgrounds. sky: CSS behind the drawing. Colours are those of the theme with the same name; repaint() changes them.
+  const SCENES = {
+    art: { label: "Cover art", sky: "" },
+    song: { label: "Cover colours", sky: `radial-gradient(60vmax 50vmax at 88% 8%, color-mix(in srgb, var(--ul-song-2, transparent) 58%, transparent), transparent),
+      radial-gradient(70vmax 60vmax at 12% 96%, color-mix(in srgb, var(--ul-song-1, transparent) 52%, transparent), transparent)` },
+    glow: { label: "Colour glow", sky: `radial-gradient(70vmax 55vmax at 88% 4%, color-mix(in srgb, var(--ul-accent-2) 80%, transparent), transparent),
+      radial-gradient(80vmax 60vmax at 8% 102%, color-mix(in srgb, var(--ul-accent) 66%, transparent), transparent), var(--ul-ground)` },
+    electro: { label: "Circuit", sky: "linear-gradient(100deg, #01215c, #03101f 55%, #1f3204)", draw: () => sceneFx(CIRCUIT_SHADER, 26) },
+    hydro: { label: "Ocean", sky: `radial-gradient(75vmax 46vmax at 60% -12%, rgba(120, 222, 255, 0.75), rgba(30, 140, 220, 0.4) 45%, transparent),
+      linear-gradient(180deg, rgba(8, 104, 176, 0.75), rgba(3, 52, 110, 0.72) 45%, rgba(1, 12, 34, 0.88))`, draw: () => sceneFx(DEEP_SHADER, 160, true) },
+    // A galaxy has one colour: in a theme of your own the outer arms are painted in "other", which becomes its second one.
+    vortex: { label: "Galaxy", other: "#7c6bff", sky: `radial-gradient(26vmax 17vmax at 64% 54%, rgba(120, 255, 226, 0.5), transparent),
+      radial-gradient(78vmax 46vmax at 64% 54%, rgba(28, 200, 172, 0.55), rgba(8, 104, 108, 0.36) 45%, transparent),
+      linear-gradient(200deg, rgba(3, 34, 44, 0.7), rgba(1, 12, 16, 0.8))`,
+      draw: (mine) => sceneFx(VOID_SHADER, 26, false, [
+        whirlRing("", 1600, 0.3, 0.98, 1500, mine ? [124, 107, 255] : undefined), whirlRing("", 1200, 0.2, 0.9, 900), whirlRing("", 900, 0.16, 0.85, 600)]) },
+    pyro: { label: "Fire", sky: `radial-gradient(90vmax 42vmax at 50% 112%, rgba(255, 120, 30, 0.62), rgba(214, 40, 10, 0.3) 48%, transparent),
+      radial-gradient(50vmax 40vmax at 96% 0%, rgba(170, 24, 10, 0.4), transparent)`, draw: () => sceneFx(FIRE_SHADER, 90, true) },
+    earth: { label: "Hills", sky: `radial-gradient(60vmax 46vmax at 80% 40%, rgba(255, 206, 120, 0.8), rgba(226, 138, 52, 0.42) 22%, rgba(150, 78, 30, 0.24) 55%, transparent),
+      linear-gradient(180deg, rgba(52, 34, 24, 0.55), rgba(140, 78, 34, 0.5))` }, // the hills: drawThemeFx
+  };
+  const SHAPES = { classic: "Plain", song: "Record sleeve", glass: "Glass", electro: "Circuit board", hydro: "Submarine", pyro: "Forged", vortex: "Orbit", earth: "Carved" };
 
   const SETTINGS_TREE = (() => {
     const range = (id, label, def, min, max, step, o = {}) => ({ id, type: "range", label, default: def, min, max, step, ...o });
@@ -461,12 +490,13 @@
           ["vortex", "V01D", "radial-gradient(circle, #010807 16%, transparent 30%), conic-gradient(from 200deg, #04211d, #22cfae, #04211d 45%, #7ff5dc, #04211d)"],
           ["earth", "Earth", "linear-gradient(180deg, #e0b260 35%, #6d7a35 36% 62%, #3a2a16 63%)"],
         ], {
-          desc: "Colours and background. Settings you changed yourself stay as they are.",
+          desc: "Colours, background and interface. Settings you changed yourself stay as they are.",
           onChange: () => {
             applyAllSettings();
             tintFromCover(getTrackInfo());
           },
         }),
+        section("Theme creator", "Make your own themes, or add one from a code.", [], { custom: "creator" }),
         section("Lyrics", "Text and line styling.", [
           section("Text", "Font and spacing of every lyric line.", [
             range("fontSize", "Font size", 0, 0, 80, 1, {
@@ -479,6 +509,9 @@
               ["'Segoe UI Variable Display', 'Segoe UI', sans-serif", "Segoe UI"],
               ["system-ui, sans-serif", "System"],
               ["Bahnschrift, 'DIN Alternate', sans-serif", "Bahnschrift"],
+              ["Candara, Optima, sans-serif", "Candara"],
+              ["'Franklin Gothic Medium', 'Arial Narrow', sans-serif", "Franklin Gothic"],
+              ["'Palatino Linotype', Palatino, 'Book Antiqua', serif", "Palatino"],
               ["Georgia, 'Times New Roman', serif", "Serif"],
               ["'Cascadia Code', Consolas, monospace", "Monospace"],
               ["'Comic Sans MS', 'Comic Neue', cursive", "Comic"],
@@ -892,6 +925,91 @@
     }
   }
 
+  // ---- themes made in the theme creator ----
+  const MY_THEMES_STORAGE_KEY = "upgraded-lyrics:THEMES";
+  const BUILT_IN_THEMES = SETTING_DEFS.theme.options.length;
+  const myThemes = [];
+  const myThemeKey = (look) => `my:${look.id}`;
+
+  // Trust boundary for stored, imported and shared themes: anything unknown falls back.
+  function cleanMyTheme(raw) {
+    const known = (v, allowed) => (allowed.includes(v) ? v : allowed[0]);
+    const color = (v, other) => (/^#[0-9a-f]{6}$/i.test(String(v)) ? String(v).toLowerCase() : other);
+    return {
+      id: /^[a-z0-9]{8}$/.test(raw?.id) ? raw.id : Array.from({ length: 8 }, () => Math.floor(Math.random() * 36).toString(36)).join(""),
+      name: String(raw?.name ?? "").trim().slice(0, 40) || "My theme",
+      scene: known(raw?.scene, Object.keys(SCENES)),
+      shape: known(raw?.shape, Object.keys(SHAPES)),
+      main: color(raw?.main, "#1ed760"),
+      second: color(raw?.second, "#4da3ff"),
+      ground: color(raw?.ground, "#0b0b0f"),
+      font: known(raw?.font, SETTING_DEFS.fontFamily.options.map(([v]) => v)),
+    };
+  }
+
+  // Adds a theme, or replaces the one with the same id, and puts it in the theme menu.
+  function putMyTheme(look) {
+    const at = myThemes.findIndex((l) => l.id === look.id);
+    myThemes.splice(at < 0 ? myThemes.length : at, 1, look);
+    const main = rgbOf(look.main);
+    const pale = (white) => hexOf(main.map((v) => v + (1 - v) * white));
+    const take = (theme, ids) => Object.fromEntries(ids.filter((id) => theme && id in theme).map((id) => [id, theme[id]]));
+    THEMES[myThemeKey(look)] = {
+      ...take(THEMES[look.scene], ["bgGray", "bgBright", "vigEdge", "vigWash", "upcomingOpacity"]),
+      ...take(THEMES[look.shape], ["coverRadius"]),
+      ...take(Object.values(THEMES).find((t) => !t.mine && look.font && t.fontFamily === look.font), ["fontWeight", "letterSpacing"]),
+      mine: true, scene: look.scene, shape: look.shape, main: look.main, second: look.second, fontFamily: look.font, bgColor: look.ground,
+      glowColor: look.main, activeHaloColor: look.main, activeHaloA: 0.3, sungColor: pale(0.95), dotColor: pale(0.65),
+    };
+    SETTING_DEFS.theme.options.splice(BUILT_IN_THEMES, Infinity, ...myThemes.map((l) => [myThemeKey(l), l.name, myThemeCover(l)]));
+  }
+
+  function myThemeCover({ scene, main, second, ground }) {
+    const cover = SETTING_DEFS.theme.options.find(([id]) => id === scene)?.[2];
+    return cover && scene !== "song" ? repaint(cover, scenePaint({ mine: true, scene, main, second })) : `linear-gradient(135deg, ${main} 30%, ${second} 60%, ${ground})`;
+  }
+
+  const saveMyThemes = () => localStorage.setItem(MY_THEMES_STORAGE_KEY, JSON.stringify(myThemes));
+
+  function removeMyTheme(look) {
+    myThemes.splice(myThemes.findIndex((l) => l.id === look.id), 1);
+    SETTING_DEFS.theme.options.splice(BUILT_IN_THEMES, Infinity, ...SETTING_DEFS.theme.options.slice(BUILT_IN_THEMES).filter(([key]) => key !== myThemeKey(look)));
+    saveMyThemes();
+    if (S("theme") === myThemeKey(look)) setSetting("theme", "classic");
+    delete THEMES[myThemeKey(look)];
+  }
+
+  const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const hexOf = (rgb) => `#${rgb.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("")}`;
+
+  // Backgrounds are drawn in two colours. For a theme of your own this 3 x 3 matrix (three columns) turns those two into
+  // yours and keeps white white, so every shade in between moves along. null: the colours it was drawn in.
+  function scenePaint({ mine, scene, main, second }) {
+    if (!mine || !THEMES[scene]?.main) return null;
+    const cross = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const white = [1, 1, 1];
+    const [a, b] = [rgbOf(THEMES[scene].main), rgbOf(SCENES[scene].other || THEMES[scene].second)];
+    const parts = [cross(b, white), cross(white, a), cross(a, b)]; // how much of each of the three is in a colour
+    const all = parts[0].reduce((sum, v, i) => sum + v * a[i], 0);
+    const to = [rgbOf(main), rgbOf(second), white];
+    return [0, 1, 2].map((col) => [0, 1, 2].map((row) => to.reduce((sum, rgb, k) => sum + (rgb[row] * parts[k][col]) / all, 0)));
+  }
+
+  // The same for the colours in a piece of CSS: #rrggbb and rgba(r, g, b, a).
+  function repaint(css, paint) {
+    if (!paint) return css;
+    const painted = (rgb) => [0, 1, 2].map((row) => Math.min(1, Math.max(0, rgb.reduce((sum, v, col) => sum + v * paint[col][row], 0))));
+    return css.replace(/#[0-9a-f]{6}/gi, (hex) => hexOf(painted(rgbOf(hex))))
+      .replace(/rgba\((\d+), (\d+), (\d+)/g, (_, ...rgb) => `rgba(${painted(rgb.slice(0, 3).map((v) => v / 255)).map((v) => Math.round(v * 255)).join(", ")}`);
+  }
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(MY_THEMES_STORAGE_KEY) || "[]");
+    if (Array.isArray(saved)) saved.map(cleanMyTheme).forEach(putMyTheme);
+  } catch (_) {
+    // corrupt store: no themes of your own
+  }
+
   for (const id of Object.keys(settingsValues)) {
     const def = SETTING_DEFS[id];
     if (!def || def.get) delete settingsValues[id];
@@ -899,7 +1017,7 @@
   }
 
   // What a setting is when the user hasn't changed it: the theme's value, or else the built-in one.
-  const themeNow = () => THEMES[settingsValues.theme] || {};
+  const themeNow = () => THEMES[settingsValues.theme] || THEMES.classic;
   const defaultOf = (def) => themeNow()[def.id] ?? def.default;
 
   // Current value of a setting (its default when unset).
@@ -922,33 +1040,45 @@
   }
 
   function applyAllSettings() {
-    for (const el of [overlayEl, modalEl]) if (el) el.dataset.ulTheme = S("theme");
+    const { shape, main, second, fontFamily } = themeNow();
+    const [r, g, b] = rgbOf(main || "#1ed760");
+    const look = {
+      "--ul-accent": main, "--ul-accent-2": second, "--ul-ground": S("bgColor"), "--ul-ui-font": fontFamily,
+      "--ul-on-accent": 0.3 * r + 0.59 * g + 0.11 * b > 0.45 ? "#0b0d0c" : "#ffffff",
+    };
+    for (const el of [overlayEl, modalEl]) {
+      if (!el) continue;
+      el.dataset.ulTheme = S("theme");
+      el.dataset.ulShape = shape;
+      for (const [name, value] of Object.entries(look)) el.style.setProperty(name, value || ""); // "" removes it
+    }
     if (overlayEl) drawThemeFx();
     Object.values(SETTING_DEFS).forEach(applySetting);
     placePanelActions();
   }
 
-  // "Song colours" theme: takes the cover's strongest colour, and a second one far enough from it.
+  // For the "Cover colours" background: takes the cover's strongest colour, and a second one far enough from it.
   async function tintFromCover(track) {
-    if (S("theme") !== "song" || !track?.cover) return;
+    if (themeNow().scene !== "song" || !track?.cover) return;
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.src = track.cover.replace("spotify:image:", "https://i.scdn.co/image/");
     const ctx = Object.assign(document.createElement("canvas"), { width: 24, height: 24 }).getContext("2d");
+    let colors = {};
     try {
       await img.decode();
       ctx.drawImage(img, 0, 0, 24, 24);
-      THEMES.song = songTheme(ctx.getImageData(0, 0, 24, 24).data, (hsl) => {
+      colors = songTheme(ctx.getImageData(0, 0, 24, 24).data, (hsl) => {
         ctx.fillStyle = hsl;
         return ctx.fillStyle; // as #rrggbb
       });
     } catch (err) {
       console.warn("[Upgraded Lyrics] Couldn't read the cover's colours:", err);
-      THEMES.song = {};
     }
-    if (S("theme") !== "song" || getTrackInfo()?.uri !== track.uri) return;
+    THEMES.song = { scene: "song", shape: "song", coverRadius: 3, ...colors, main: colors.glowColor };
+    if (themeNow().scene !== "song" || getTrackInfo()?.uri !== track.uri) return;
     for (const el of [overlayEl, modalEl]) {
-      el.style.setProperty("--ul-song-1", THEMES.song.glowColor || "");
+      el.style.setProperty("--ul-song-1", THEMES.song.main || "");
       el.style.setProperty("--ul-song-2", THEMES.song.second || "");
     }
     applyAllSettings();
@@ -1045,7 +1175,7 @@
       // A theme's own values come with the theme.
       if (!d.noExport && (d.id in settingsValues || !(d.id in themeNow()))) out[d.id] = S(d.id);
     });
-    return JSON.stringify({ app: "upgraded-lyrics", version: 1, settings: out }, null, 2);
+    return JSON.stringify({ app: "upgraded-lyrics", version: 1, settings: out, themes: myThemes }, null, 2);
   }
 
   // Applies known, non-secret settings from pasted JSON; returns how many were applied.
@@ -1053,6 +1183,11 @@
     const parsed = JSON.parse(json);
     const incoming = parsed?.settings ?? parsed;
     if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) throw new Error("No settings object");
+    if (Array.isArray(parsed.themes)) { // first: the settings may name one of them
+      parsed.themes.map(cleanMyTheme).forEach(putMyTheme);
+      saveMyThemes();
+      applyAllSettings();
+    }
     let count = 0;
     for (const [id, v] of Object.entries(incoming)) {
       const def = SETTING_DEFS[id];
@@ -1237,7 +1372,7 @@
 
   function buildBackupPage() {
     const page = settingsEl("div", "ul-set-page");
-    page.appendChild(settingsEl("p", "ul-set-intro", "Copy this text to keep your settings, or paste saved settings and apply them. Your API key is never included."));
+    page.appendChild(settingsEl("p", "ul-set-intro", "Copy this text to keep your settings and themes, or paste saved ones and apply them. Your API key is never included."));
     const area = settingsEl("textarea", "ul-set-json");
     area.spellcheck = false;
     area.value = exportSettingsJson();
@@ -1378,13 +1513,192 @@
     const actions = settingsEl("div", "ul-set-actions");
     const all = settingsEl("button", "ul-btn", "All settings");
     all.addEventListener("click", settingsBack);
-    actions.appendChild(all);
+    const create = settingsEl("button", "ul-btn", "Create a theme");
+    create.addEventListener("click", () => openSettingsNode(SETTINGS_TREE.children[1].children.find((c) => c.custom === "creator")));
+    actions.append(all, create);
     page.append(sourceGroup, rows, actions);
+    return page;
+  }
+
+  // ---- theme creator ----
+  const THEME_CODE = "ul-theme:";
+  const themeCode = ({ id, ...look }) => THEME_CODE + btoa(encodeURIComponent(JSON.stringify(look)));
+
+  // Uses a theme of your own and opens it for editing.
+  function editMyTheme(look) {
+    putMyTheme(look);
+    saveMyThemes();
+    setSetting("theme", myThemeKey(look));
+    openSettingsNode({ title: look.name, custom: "editor", children: [], look });
+  }
+
+  function buildCreatorPage() {
+    const page = settingsEl("div", "ul-set-page");
+    page.appendChild(settingsEl("p", "ul-set-intro", "Mix any background, interface, colours and font. A new theme starts as a copy of the one you use now."));
+    const make = settingsEl("button", "ul-btn ul-btn-primary", "New theme");
+    make.addEventListener("click", () => {
+      const now = themeNow();
+      editMyTheme(cleanMyTheme({ ...now, ground: S("bgColor"), font: S("fontFamily"), name: `My theme ${myThemes.length + 1}` }));
+    });
+    const actions = settingsEl("div", "ul-set-actions");
+    actions.appendChild(make);
+    page.appendChild(actions);
+
+    if (myThemes.length) {
+      const group = page.appendChild(settingsEl("div", "ul-set-group"));
+      for (const look of myThemes) {
+        const row = group.appendChild(settingsEl("div", "ul-set-row"));
+        row.appendChild(settingsEl("span", "ul-menu-cover")).style.backgroundImage = myThemeCover(look);
+        const label = row.appendChild(settingsEl("div", "ul-set-label", look.name));
+        if (S("theme") === myThemeKey(look)) label.appendChild(settingsEl("div", "ul-set-desc", "In use"));
+        const ctl = row.appendChild(settingsEl("div", "ul-set-ctl"));
+        const use = settingsEl("button", "ul-btn", "Use");
+        use.addEventListener("click", () => {
+          setSetting("theme", myThemeKey(look));
+          showSettingsPage(0);
+        });
+        const edit = settingsEl("button", "ul-btn", "Edit");
+        edit.addEventListener("click", () => editMyTheme(look));
+        for (const [button, does] of [[use, "Use"], [edit, "Edit"]]) button.setAttribute("aria-label", `${does} ${look.name}`);
+        ctl.append(use, edit);
+      }
+    }
+
+    const group = page.appendChild(settingsEl("div", "ul-set-group"));
+    const row = group.appendChild(settingsEl("div", "ul-set-row"));
+    const label = row.appendChild(settingsEl("div", "ul-set-label", "Add from a code"));
+    const desc = label.appendChild(settingsEl("div", "ul-set-desc", "Someone else's theme, or your own from another PC."));
+    desc.setAttribute("role", "status");
+    const input = Object.assign(settingsEl("input", "ul-set-text"), { type: "text", spellcheck: false, placeholder: `${THEME_CODE}...` });
+    input.setAttribute("aria-label", "Theme code");
+    const add = settingsEl("button", "ul-btn", "Add");
+    add.addEventListener("click", () => {
+      try {
+        const code = input.value.trim();
+        if (!code.startsWith(THEME_CODE)) throw new Error("not a theme code");
+        const { id, ...look } = JSON.parse(decodeURIComponent(atob(code.slice(THEME_CODE.length)))); // always a new theme: never replaces one of yours
+        editMyTheme(cleanMyTheme(look));
+      } catch (_) {
+        desc.textContent = `That isn't a theme code. Copy all of it, from "${THEME_CODE}" to the end.`;
+      }
+    });
+    row.appendChild(settingsEl("div", "ul-set-ctl")).append(input, add);
+    return page;
+  }
+
+  // Every change shows and saves at once.
+  function buildThemeEditor(look) {
+    const page = settingsEl("div", "ul-set-page");
+    const shown = []; // to run after a change
+    const change = (part) => {
+      Object.assign(look, part);
+      putMyTheme(look);
+      saveMyThemes();
+      applyAllSettings();
+      if (part.scene) tintFromCover(getTrackInfo());
+      shown.forEach((show) => show());
+    };
+
+    const rowsGroup = settingsEl("div", "ul-set-group");
+    const addRow = (title, desc, ...controls) => {
+      const row = rowsGroup.appendChild(settingsEl("div", "ul-set-row"));
+      const label = row.appendChild(settingsEl("div", "ul-set-label", title));
+      if (desc) label.appendChild(settingsEl("div", "ul-set-desc", desc));
+      row.appendChild(settingsEl("div", "ul-set-ctl")).append(...controls);
+      return row;
+    };
+    const name = Object.assign(settingsEl("input", "ul-set-text"), { type: "text", maxLength: 40, value: look.name, spellcheck: false });
+    name.setAttribute("aria-label", "Theme name");
+    name.addEventListener("change", () => {
+      change({ name: name.value.trim() || "My theme" });
+      name.value = settingsTitleEl.textContent = settingsStack.at(-1).title = look.name;
+    });
+    addRow("Name", "", name);
+    for (const [key, title, desc] of [
+      ["main", "Main colour", "Buttons, sliders, the word being sung."],
+      ["second", "Second colour", "The other colour of the background and the interface."],
+      ["ground", "Dark colour", "Shadows and empty space. Keep it dark, or the lyrics get hard to read."],
+    ]) {
+      const input = Object.assign(settingsEl("input", "ul-set-color"), { type: "color", value: look[key] });
+      input.setAttribute("aria-label", title);
+      input.addEventListener("input", () => change({ [key]: input.value }));
+      addRow(title, desc, input);
+    }
+    const font = buildSelect("Font", SETTING_DEFS.fontFamily.options.map(([value, label]) => ({ value, label })), (value) => change({ font: value }));
+    font.show(look.font);
+    addRow("Font", "", ...font.el);
+
+    const tiles = (title, key, choices, fill) => {
+      page.appendChild(settingsEl("h4", "ul-set-heading", title));
+      const grid = page.appendChild(settingsEl("div", "ul-tiles"));
+      for (const [id, label] of choices) {
+        const tile = grid.appendChild(settingsEl("button", "ul-tile"));
+        const pic = tile.appendChild(settingsEl("span", "ul-tile-pic"));
+        tile.appendChild(settingsEl("span", "", label));
+        tile.addEventListener("click", () => change({ [key]: id }));
+        const show = () => {
+          tile.setAttribute("aria-pressed", look[key] === id);
+          fill(pic, id, tile);
+        };
+        shown.push(show);
+        show();
+      }
+    };
+    tiles("Background", "scene", Object.entries(SCENES).map(([id, { label }]) => [id, label]), (pic, scene) => {
+      pic.style.backgroundImage = scene === "art" ? bgArtEl.style.backgroundImage
+        : scene === "song" ? SETTING_DEFS.theme.options.find(([id]) => id === "song")[2]
+        : myThemeCover({ ...look, scene });
+    });
+    // Each sample is a real button in that interface.
+    tiles("Interface", "shape", Object.entries(SHAPES), (pic, shape, tile) => {
+      if (tile.dataset.ulShape) return;
+      tile.dataset.ulShape = shape;
+      pic.classList.add("ul-shape-pic");
+      pic.appendChild(settingsEl("span", "ul-ctrl-btn play")).innerHTML = CTRL_ICONS.play;
+    });
+    page.appendChild(settingsEl("h4", "ul-set-heading", "Colours, font and name"));
+    page.appendChild(rowsGroup);
+
+    const own = Object.keys(themeNow()).filter((id) => id in settingsValues);
+    if (own.length) {
+      const drop = settingsEl("button", "ul-btn", "Use the theme's");
+      const row = addRow("Your own settings", `Set by you earlier and stronger than any theme: ${own.map((id) => SETTING_DEFS[id].label.toLowerCase()).join(", ")}.`, drop);
+      drop.addEventListener("click", () => {
+        own.forEach((id) => setSetting(id, defaultOf(SETTING_DEFS[id])));
+        row.remove();
+      });
+    }
+
+    const copy = settingsEl("button", "ul-btn", "Copy code");
+    copy.title = "Paste it in Theme creator on another PC, or send it to someone";
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(themeCode(look));
+        copy.textContent = "Copied";
+      } catch (_) {
+        copy.textContent = "Couldn't copy";
+      }
+      setTimeout(() => (copy.textContent = "Copy code"), 2000);
+    });
+    const remove = settingsEl("button", "ul-btn ul-set-danger", "Delete");
+    remove.addEventListener("click", () => {
+      if (remove.textContent === "Delete") {
+        remove.textContent = "Delete for good?";
+        return;
+      }
+      removeMyTheme(look);
+      settingsBack();
+    });
+    remove.addEventListener("blur", () => (remove.textContent = "Delete"));
+    const actions = page.appendChild(settingsEl("div", "ul-set-actions"));
+    actions.append(copy, remove);
     return page;
   }
 
   function buildSettingsPage(node) {
     if (node.custom === "backup") return buildBackupPage();
+    if (node.custom === "creator") return buildCreatorPage();
+    if (node.custom === "editor") return buildThemeEditor(node.look);
     if (node.custom === "quick") return buildQuickPage();
     const page = settingsEl("div", "ul-set-page");
     if (node.desc) page.appendChild(settingsEl("p", "ul-set-intro", node.desc));
@@ -1456,6 +1770,7 @@
     settingsTitleEl.textContent = node.title;
     settingsCrumbsEl.textContent = settingsStack.slice(0, -1).map((n) => n.title).join(" › ");
     settingsBackBtn.style.visibility = settingsStack.length > 1 ? "visible" : "hidden";
+    modalEl.classList.toggle("ul-creating", node.custom === "editor");
     swapSettingsPage(buildSettingsPage(node), dir);
   }
 
@@ -1528,7 +1843,7 @@
   // ============================================================================
   // STYLES
   // ============================================================================
-  // Theme pictures, drawn once as SVG; a little different every time Spotify starts.
+  // Theme pictures, drawn as SVG.
   const themeSvg = (w, h, body, fit = "none") => `url("data:image/svg+xml,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="${fit}">${body}</svg>`)}")`;
   const between = (a, b) => a + Math.random() * (b - a);
@@ -1541,7 +1856,7 @@
   }
 
   // A ring of the whirlpool: thin streaks that follow the same spiral, thicker along three arms.
-  function whirlRing(className, size, from, to, count) {
+  function whirlRing(className, size, from, to, count, [r, g, b] = [24, 178, 166]) {
     return paint(className, size, size, (ctx) => {
       const pull = 0.3;
       ctx.translate(size / 2, size / 2);
@@ -1553,8 +1868,8 @@
         const strength = (0.12 + 0.88 * arm) * between(0.35, 1);
         const length = between(0.25, 1.1);
         const width = between(0.6, 3.4) * (0.5 + start);
-        const near = Math.max(0, 1 - start * 1.5); // white-hot inside, deep teal outside
-        ctx.strokeStyle = `rgb(${24 + 206 * near}, ${178 + 77 * near}, ${166 + 80 * near})`;
+        const near = Math.max(0, 1 - start * 1.5); // white-hot inside, the colour outside
+        ctx.strokeStyle = `rgb(${r + (230 - r) * near}, ${g + (255 - g) * near}, ${b + (246 - b) * near})`;
         for (let step = 0; step < 16; step++) {
           const at = (t) => {
             const r = Math.min(1, start * Math.exp(pull * length * t)) * (size / 2);
@@ -1576,7 +1891,9 @@
   // 12 notes sounds now; flow: a clock that runs faster while it is loud.
   const SHADER_HEAD = `#version 300 es
     precision highp float;
-    uniform vec2 size; uniform float time; uniform float flow; uniform float lag; uniform float beat; uniform float levels[32]; uniform float notes[12]; out vec4 color;
+    uniform vec2 size; uniform float time; uniform float flow; uniform float lag; uniform float beat; uniform float levels[32]; uniform float notes[12];
+    uniform mat3 paint; uniform vec3 ground; out vec4 color;
+    vec3 painted(vec3 light) { return max(paint * light, 0.0) + ground; } // in the colours of a theme of your own
     float hash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }`;
 
   // Electro: a flight between two circuit boards, drawn by the graphics card. Traces bend in 45 degree steps,
@@ -1651,7 +1968,7 @@
         float bolt = abs(rise - height) / sqrt(1.0 + pow(dFdx(height) * size.y, 2.0)); // as thick on a steep part as on a flat one
         light += (sky * 1.3 + 0.25) * (0.0016 / (bolt + 0.0012)) * (0.3 + 0.55 * loud) * (1.0 - 0.25 * i);
       }
-      light += vec3(0.0, 0.028, 0.07);
+      light = painted(light + vec3(0.0, 0.028, 0.07));
       color = vec4(light / (1.0 + light * 0.35), 1.0);
     }`;
 
@@ -1762,6 +2079,7 @@
       water += bubbles(uv, 0.062, 0.21, 0.29, 30.0) * 0.4;
       water += bubbles(uv + 0.03, 0.105, 0.27, 0.38, 40.0) * 0.6;
       water += bubbles(uv + 0.07, 0.21, 0.34, 0.6, 50.0) * 0.85;
+      water = painted(water);
       color = vec4(water / (1.0 + water * 0.25), 1.0);
     }`;
 
@@ -1795,6 +2113,7 @@
       vec4 hole = mix(vec4(0.004, 0.031, 0.027, 1.0), vec4(0.003, 0.03, 0.026, 0.75), smoothstep(0.22, 0.42, eye));
       hole = mix(hole, vec4(0.37, 0.5, 0.475, 0.5) * (0.8 + 1.1 * levels[0]), smoothstep(0.42, 0.58, eye)) * smoothstep(1.0, 0.58, eye);
       light = hole + light * (1.0 - min(1.0, hole.a));
+      light.rgb = max(paint * light.rgb, 0.0); // the ground is behind it, in drawThemeFx
       color = vec4(light.rgb / (1.0 + light.rgb * 0.25), min(1.0, light.a));
     }`;
 
@@ -1830,9 +2149,11 @@
       light += vec3(0.20, 0.05, 0.02) * pow(cloud(vec2(uv.x * 1.6, uv.y * 1.3 - flow * 0.16)), 2.0) * smoothstep(1.1, 0.2, up); // lit smoke
       light += embers(uv, 0.07, 0.30, 0.2, 30.0) * 0.8 + embers(uv + 0.03, 0.12, 0.42, 0.24, 40.0) + embers(uv + 0.05, 0.05, 0.22, 0.2, 50.0) * 0.6;
       light += vec3(1.75 * hot, 1.3 * pow(hot, 2.6), 0.9 * pow(hot, 6.0));
+      light = painted(light);
       color = vec4(light / (1.0 + light * 0.3), 1.0);
     }`;
 
+  let themePaint = null; // the colours of a theme of your own, from scenePaint
   let themeFrame = null; // called every frame while the lyrics are open, for a theme that draws itself
 
   // step: milliseconds between two levels. A long step keeps every level as it was when it passed (snap), so a
@@ -1863,7 +2184,7 @@
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.uniform1i(gl.getUniformLocation(program, `ring${i}`), i);
     });
-    const [size, time, flow, lag, beat, levels, notes] = ["size", "time", "flow", "lag", "beat", "levels", "notes"].map((name) => gl.getUniformLocation(program, name));
+    const [size, time, flow, lag, beat, levels, notes, paint, ground] = ["size", "time", "flow", "lag", "beat", "levels", "notes", "paint", "ground"].map((name) => gl.getUniformLocation(program, name));
     const wave = { strength: 0, flow: 8, at: performance.now(), levels: new Float32Array(32), notes: new Float32Array(12) };
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     let drawn = "";
@@ -1871,11 +2192,14 @@
       const scale = Math.min(0.8, 1600 / innerWidth); // sharp enough, and a 4K screen costs no more
       const [w, h] = [Math.round(innerWidth * scale), Math.round(innerHeight * scale)];
       const moving = !S("reduceMotion") && !still.matches;
-      if (!moving && drawn === `${w} ${h}`) return;
+      const drawing = `${w} ${h} ${themePaint} ${S("bgColor")}`;
+      if (!moving && drawn === drawing) return;
       if (canvas.width !== w || canvas.height !== h) {
         Object.assign(canvas, { width: w, height: h });
         gl.viewport(0, 0, w, h);
       }
+      gl.uniformMatrix3fv(paint, false, themePaint?.flat() || [1, 0, 0, 0, 1, 0, 0, 0, 1]);
+      gl.uniform3fv(ground, themePaint ? rgbOf(S("bgColor")) : [0, 0, 0]);
       gl.uniform2f(size, w, h);
       gl.uniform1f(time, moving ? (performance.now() / 1000) % 3600 : 8);
       gl.uniform1f(beat, moving ? Math.min(1, beatLevel * 1.4) : 0);
@@ -1900,7 +2224,7 @@
       gl.uniform1fv(levels, wave.levels);
       gl.uniform1fv(notes, wave.notes);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      drawn = moving ? "" : `${w} ${h}`;
+      drawn = moving ? "" : drawing;
     };
     themeFrame(getSmoothProgressMs());
     canvas.addEventListener("webglcontextlost", () => setTimeout(() => {
@@ -1913,28 +2237,47 @@
 
   function drawThemeFx() {
     const fx = overlayEl.querySelector(".ul-theme-fx");
-    if (fx.dataset.drawn === S("theme")) return;
-    fx.dataset.drawn = S("theme");
+    const { scene, mine } = themeNow();
+    themePaint = scenePaint(themeNow());
+    const ground = "color-mix(in srgb, var(--ul-ground) 72%, transparent)";
+    fx.style.background = repaint(SCENES[scene].sky, themePaint) + (mine && !["art", "glow"].includes(scene) ? `, linear-gradient(${ground}, ${ground})` : "");
+    const key = scene + (mine ? " mine" : "");
+    if (scene === "earth") {
+      const [far, middle, near] = [["#4d2f18", "#a86f38"], ["#1f2712", "#56662f"], ["#0c0e07", "#242b15"]]
+        .map((colors, i) => ridgeSvg(HILLS[i], ...colors.map((c) => repaint(c, themePaint))));
+      fx.style.setProperty("--ul-hills-back", `${middle} bottom / 100% 34vh no-repeat, ${far} bottom / 100% 48vh no-repeat`);
+      fx.style.setProperty("--ul-hills-front", `${near} bottom / 100% 21vh no-repeat`);
+    }
+    if (fx.dataset.drawn === key) return; // other colours don't need a new drawing
+    fx.dataset.drawn = key;
+    fx.dataset.scene = scene;
     fx.querySelector(".ul-scene")?.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext(); // frees the graphics card now
     themeFrame = null;
-    fx.replaceChildren(...({
-      electro: () => sceneFx(CIRCUIT_SHADER, 26),
-      hydro: () => sceneFx(DEEP_SHADER, 160, true),
-      vortex: () => sceneFx(VOID_SHADER, 26, false, [
-        whirlRing("", 1600, 0.3, 0.98, 1500), whirlRing("", 1200, 0.2, 0.9, 900), whirlRing("", 900, 0.16, 0.85, 600)]),
-      pyro: () => sceneFx(FIRE_SHADER, 90, true),
-    }[S("theme")]?.() || []));
+    fx.replaceChildren(...(SCENES[scene].draw?.(mine) || []));
   }
 
-  function ridgeSvg(color, light, rough) {
+  // The outline of a row of hills; a little different every time Spotify starts.
+  const HILLS = [7, 5, 4].map((rough) => {
     const [p1, p2, p3] = [between(0, 6), between(0, 6), between(0, 6)];
     let d = "M0 300";
     for (let x = 0; x <= 1600; x += 16) {
       const y = 110 + 48 * Math.sin(x / 260 + p1) + 24 * Math.sin(x / 97 + p2) + rough * Math.sin(x / 31 + p3) + between(-rough, rough) * 0.35;
       d += `L${x} ${y.toFixed(1)}`;
     }
-    return themeSvg(1600, 300, `<linearGradient id="g" x2="0" y2="1"><stop stop-color="${light}"/><stop offset=".7" stop-color="${color}"/></linearGradient><path fill="url(#g)" d="${d}L1600 300Z"/>`);
-  }
+    return `${d}L1600 300Z`;
+  });
+  const ridgeSvg = (outline, color, light) => themeSvg(1600, 300,
+    `<linearGradient id="g" x2="0" y2="1"><stop stop-color="${light}"/><stop offset=".7" stop-color="${color}"/></linearGradient><path fill="url(#g)" d="${outline}"/>`);
+
+  // The grain of the wooden interface.
+  const WOOD = themeSvg(700, 700, `<filter id="w" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".004 .16" numOctaves="4" seed="8"/>
+    <feColorMatrix values="0 0 0 0 .05 0 0 0 0 .02 0 0 0 0 0 2.6 0 0 0 -.95"/></filter><rect width="700" height="700" filter="url(#w)"/>`, "xMidYMid slice");
+
+  // For the interface styles: a colour of the theme, mixed into another one.
+  const a = (percent, into = "transparent") => `color-mix(in srgb, var(--ul-accent) ${percent}%, ${into})`;
+  const b = (percent, into = "transparent") => `color-mix(in srgb, var(--ul-accent-2) ${percent}%, ${into})`;
+  const shape = (id, css) => `@scope ([data-ul-shape="${id}"]) to (:scope [data-ul-shape]) {${css}}`;
+  const range = ':scope:is(#upgraded-lyrics-overlay, #ul-settings-modal) input[type="range"]';
 
   const STYLE_ID = "upgraded-lyrics-styles";
   function injectStyles() {
@@ -1950,7 +2293,8 @@
         color: #ffffff;
         display: flex;
         flex-direction: column;
-        font-family: var(--font-family, "CircularSp", "Inter", system-ui, sans-serif);
+        font-family: var(--ul-ui-font, var(--font-family, "CircularSp", "Inter", system-ui, sans-serif));
+        font-synthesis-weight: none; /* a font without a bold gets no smeared one */
         overflow: hidden;
         /* visibility (not display) so the opacity transition actually runs */
         visibility: hidden;
@@ -2039,11 +2383,14 @@
       /* Product skin: layers lit from above. Raised = lighter top edge + drop shadow;
          recessed wells = inner shadow. Static gradients only (nothing re-blurs per frame). */
       :where(#upgraded-lyrics-overlay, #ul-settings-modal) {
-        --ul-ink: #f4f7f5;
-        --ul-ink-2: rgba(236, 242, 239, 0.64);
         --ul-accent: #1ed760;
+        --ul-accent-2: #4da3ff;
         --ul-accent-deep: #169c46;
         --ul-accent-hi: #3cea7e;
+      }
+      :where([data-ul-shape]) {
+        --ul-ink: #f4f7f5;
+        --ul-ink-2: rgba(236, 242, 239, 0.64);
         --ul-edge: rgba(255, 255, 255, 0.1);
         --ul-raised: linear-gradient(180deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.05));
         --ul-raised-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.08));
@@ -2067,13 +2414,6 @@
         overflow: hidden;
       }
 
-      [data-ul-theme="song"] { --ul-accent: var(--ul-song-1, #1ed760); }
-      [data-ul-theme="glass"] { --ul-accent: #8fd0ff; }
-      [data-ul-theme="electro"] { --ul-accent: #a8ec1c; } /* UBAR green, with UBAR blue #0061e0 below */
-      [data-ul-theme="hydro"] { --ul-accent: #45b6ff; }
-      [data-ul-theme="pyro"] { --ul-accent: #ff8a3d; }
-      [data-ul-theme="vortex"] { --ul-accent: #3fe0c0; }
-      [data-ul-theme="earth"] { --ul-accent: #dba94a; }
       [data-ul-theme]:where(:not([data-ul-theme="classic"])) {
         --ul-accent-hi: color-mix(in srgb, var(--ul-accent), #ffffff 28%);
         --ul-accent-deep: color-mix(in srgb, var(--ul-accent), #000000 30%);
@@ -2088,121 +2428,588 @@
         border-color: var(--ul-edge);
       }
 
-      [data-ul-theme="song"] .ul-theme-fx {
-        background:
-          radial-gradient(60vmax 50vmax at 88% 8%, color-mix(in srgb, var(--ul-song-2, transparent) 58%, transparent), transparent),
-          radial-gradient(70vmax 60vmax at 12% 96%, color-mix(in srgb, var(--ul-song-1, transparent) 52%, transparent), transparent);
+      /* Interfaces: one per theme, and any of them can be used in a theme of your own. Everything is coloured from
+         --ul-accent, --ul-accent-2 and --ul-ground. @scope keeps the samples in the theme creator apart. */
+      @keyframes ul-spin {
+        to { transform: rotate(1turn); }
+      }
+      .ul-ctrl-btn.play {
+        position: relative;
+      }
+      .ul-ctrl-btn.play svg {
+        position: relative;
+        z-index: 1;
       }
 
-      [data-ul-theme="glass"] {
-        --ul-edge: rgba(255, 255, 255, 0.28);
-        --ul-raised: linear-gradient(160deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.1) 55%, rgba(255, 255, 255, 0.18));
-        --ul-raised-hover: linear-gradient(160deg, rgba(255, 255, 255, 0.46), rgba(255, 255, 255, 0.18) 55%, rgba(255, 255, 255, 0.28));
-        --ul-well: rgba(255, 255, 255, 0.1);
-        --ul-ink-2: rgba(244, 248, 255, 0.8);
-      }
-      [data-ul-theme="glass"] :is(.ul-track-panel, .ul-lyrics-scroll) {
-        background: linear-gradient(150deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.07) 38%, rgba(255, 255, 255, 0.04) 62%, rgba(255, 255, 255, 0.15));
-        border: 1px solid rgba(255, 255, 255, 0.26);
-        border-radius: 28px;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 1px 0 0 rgba(255, 255, 255, 0.16), 0 30px 70px -28px rgba(0, 0, 0, 0.6);
-      }
-      /* No backdrop blur on these two: it would be redrawn on every beat and word, and the art behind is already soft. */
-      [data-ul-theme="glass"] .ul-lyrics-scroll {
-        box-sizing: border-box;
-        padding-left: 40px;
-        padding-right: 40px;
-        background-color: rgba(8, 12, 20, 0.22);
-      }
-      [data-ul-theme="glass"] :is(.ul-set-card, .ul-menu) {
-        background: linear-gradient(150deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.05) 45%, rgba(255, 255, 255, 0.1)), rgba(26, 32, 44, 0.72);
-        backdrop-filter: blur(28px) saturate(1.5);
-        border-color: rgba(255, 255, 255, 0.28);
-      }
+      /* Record sleeve: a printed spine, paper labels and a record to press. */
+      ${shape("song", `
+        :scope {
+          --ul-raised: linear-gradient(180deg, ${a(20, "#24262b")}, ${a(12, "#17181c")});
+          --ul-raised-hover: linear-gradient(180deg, ${a(38, "#24262b")}, ${a(24, "#17181c")});
+          --ul-raised-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 3px 8px -3px rgba(0, 0, 0, 0.6);
+          --spine: linear-gradient(180deg, var(--ul-accent), var(--ul-accent-2)) 0 0 / 8px 100% no-repeat;
+          --paper: linear-gradient(112deg, rgba(255, 255, 255, 0.12), transparent 26%, transparent 70%, rgba(255, 255, 255, 0.05));
+        }
+        :scope :is(.ul-track-panel, .ul-shape-pic) {
+          border: 0;
+          border-radius: 4px;
+          background: var(--spine), var(--paper), linear-gradient(160deg, ${a(30, "rgba(16, 17, 20, 0.92)")}, ${b(20, "rgba(12, 13, 16, 0.92)")});
+          box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 2px 0 rgba(0, 0, 0, 0.4), 0 34px 60px -24px rgba(0, 0, 0, 0.8);
+        }
+        :scope .ul-track-panel {
+          padding-left: 28px;
+        }
+        :scope :is(.ul-set-card, .ul-menu) {
+          border-color: rgba(255, 255, 255, 0.1);
+          background: var(--spine), var(--paper), linear-gradient(170deg, ${a(20, "#17181c")}, ${b(12, "#111215")});
+        }
+        :scope .ul-set-card {
+          border-radius: 6px;
+          padding-left: 8px;
+        }
+        :scope .ul-menu {
+          border-radius: 4px;
+          padding-left: 14px;
+        }
+        :scope :is(.ul-btn, .ul-timing-wrap, .ul-badge, .ul-set-select, .ul-menu-item, .ul-set-group, .ul-set-search, .ul-set-text) {
+          border-radius: 3px;
+        }
+        :scope .ul-brand-mark {
+          border-radius: 50%;
+        }
+        :scope .ul-ctrl-btn:not(.play) {
+          border-color: #000000;
+          background: radial-gradient(circle closest-side, #2c2e33 0 54%, transparent 55%),
+            repeating-radial-gradient(circle closest-side, #202226 0 1.5px, #0e0f11 1.5px 3px);
+        }
+        :scope .ul-ctrl-btn:not(.play):hover {
+          background: radial-gradient(circle closest-side, ${a(45, "#2c2e33")} 0 54%, transparent 55%),
+            repeating-radial-gradient(circle closest-side, #202226 0 1.5px, #0e0f11 1.5px 3px);
+        }
+        :scope .ul-ctrl-btn.play {
+          width: 66px;
+          height: 66px;
+          color: var(--ul-on-accent, #0b0d0c);
+          border-color: #000000;
+          background: radial-gradient(circle closest-side, var(--ul-accent) 0 43%, #060607 44% 47%, transparent 48%),
+            conic-gradient(from 25deg, rgba(255, 255, 255, 0.3), transparent 9% 41%, rgba(255, 255, 255, 0.3) 50%, transparent 59% 91%, rgba(255, 255, 255, 0.3)),
+            repeating-radial-gradient(circle closest-side, #212327 0 1.5px, #0b0b0d 1.5px 3px);
+          box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 14px 26px -10px rgba(0, 0, 0, 0.85);
+        }
+        :scope .ul-ctrl-btn.play:hover {
+          box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 14px 26px -10px rgba(0, 0, 0, 0.85), 0 0 0 5px ${a(22)};
+        }
+        :scope .ul-ctrl-btn.play svg {
+          width: 15px;
+          height: 15px;
+        }
+        /* The print on the label turns while the song plays. */
+        :scope .ul-ctrl-btn.play::before {
+          content: "";
+          position: absolute;
+          inset: 0;
+          border-radius: 50%;
+          background: conic-gradient(var(--ul-accent-2) 0 14%, transparent 0 50%, var(--ul-accent-2) 0 64%, transparent 0);
+          mask: radial-gradient(circle closest-side, transparent 33%, #000000 34% 43%, transparent 44%);
+        }
+        :scope .ul-ctrl-btn.play[aria-label="Pause"]::before {
+          animation: ul-spin 1.8s linear infinite;
+        }
+        ${range}::-webkit-slider-runnable-track {
+          height: 3px;
+        }
+        ${range}::-webkit-slider-thumb {
+          margin-top: -6.5px;
+          background: radial-gradient(circle closest-side, #0b0b0d 0 12%, var(--ul-accent) 16% 46%, #0b0b0d 50% 88%, #4a4d55);
+        }
+      `)}
 
-      [data-ul-theme="electro"] {
-        --ul-raised: linear-gradient(180deg, rgba(43, 130, 255, 0.34), rgba(0, 97, 224, 0.14));
-        --ul-raised-hover: linear-gradient(180deg, rgba(168, 236, 28, 0.34), rgba(168, 236, 28, 0.12));
-        --ul-well: rgba(1, 10, 26, 0.6);
-      }
-      [data-ul-theme="electro"] :is(.ul-track-panel, .ul-set-card, .ul-menu, .ul-brand, .ul-btn) {
-        font-family: Bahnschrift, "DIN Alternate", var(--font-family, sans-serif);
-      }
+      /* Glass: thick, clear and wet. */
+      ${shape("glass", `
+        :scope {
+          --ul-edge: rgba(255, 255, 255, 0.28);
+          --ul-raised: linear-gradient(160deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.1) 55%, rgba(255, 255, 255, 0.18));
+          --ul-raised-hover: linear-gradient(160deg, rgba(255, 255, 255, 0.46), rgba(255, 255, 255, 0.18) 55%, rgba(255, 255, 255, 0.28));
+          --ul-raised-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.7), inset 0 -7px 10px -7px rgba(255, 255, 255, 0.55),
+            inset 0 -1px 0 rgba(255, 255, 255, 0.25), 0 10px 20px -10px rgba(0, 8, 28, 0.7);
+          --ul-well: rgba(255, 255, 255, 0.1);
+          --ul-ink-2: rgba(244, 248, 255, 0.8);
+        }
+        /* No backdrop blur on these two: it would be redrawn on every beat and word, and the art behind is already soft. */
+        :scope :is(.ul-track-panel, .ul-lyrics-scroll, .ul-shape-pic) {
+          background: linear-gradient(150deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.07) 38%, rgba(255, 255, 255, 0.04) 62%, rgba(255, 255, 255, 0.15));
+          border: 1px solid rgba(255, 255, 255, 0.26);
+          border-radius: 28px;
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 1px 0 0 rgba(255, 255, 255, 0.16), 0 30px 70px -28px rgba(0, 0, 0, 0.6);
+        }
+        :scope .ul-lyrics-scroll {
+          box-sizing: border-box;
+          padding-left: 40px;
+          padding-right: 40px;
+          background-color: rgba(8, 12, 20, 0.22);
+        }
+        :scope :is(.ul-set-card, .ul-menu) {
+          background: linear-gradient(150deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.05) 45%, rgba(255, 255, 255, 0.1)), rgba(26, 32, 44, 0.72);
+          backdrop-filter: blur(28px) saturate(1.5);
+          border-color: rgba(255, 255, 255, 0.28);
+        }
+        :scope .ul-set-card {
+          border-radius: 30px;
+        }
+        :scope :is(.ul-timing-wrap, .ul-set-search, .ul-set-select, .ul-set-text) {
+          border-radius: 999px;
+        }
+        :scope .ul-btn:not(.ul-icon-only) {
+          padding-block: 11px;
+        }
+        :scope .ul-ctrl-btn.play {
+          width: 62px;
+          height: 62px;
+          color: #ffffff;
+          border-color: rgba(255, 255, 255, 0.6);
+          background: radial-gradient(60% 34% at 50% 17%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.05)),
+            radial-gradient(circle at 50% 110%, rgba(255, 255, 255, 0.75), transparent 46%),
+            radial-gradient(circle, ${a(30)}, ${a(62)});
+          box-shadow: inset 0 0 12px rgba(255, 255, 255, 0.45), 0 16px 30px -12px rgba(0, 8, 28, 0.8);
+        }
+        :scope .ul-ctrl-btn.play svg {
+          filter: drop-shadow(0 1px 2px rgba(0, 20, 50, 0.6));
+        }
+        ${range}::-webkit-slider-runnable-track {
+          height: 14px;
+          background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.05) 45%, rgba(255, 255, 255, 0.25)),
+            linear-gradient(90deg, ${b(75)}, ${a(90)}) 0 0 / var(--fill, 50%) 100% no-repeat, rgba(255, 255, 255, 0.1);
+          box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 2px 5px rgba(0, 10, 30, 0.35);
+        }
+        ${range}::-webkit-slider-thumb {
+          width: 26px;
+          height: 18px;
+          margin-top: -2px;
+          border-radius: 999px;
+          background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.55) 50%, rgba(255, 255, 255, 0.85));
+          box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.8), 0 4px 10px -2px rgba(0, 10, 30, 0.6);
+        }
+      `)}
+
       /* Machined: small corners, and lit brackets around the panel. */
-      [data-ul-theme="electro"] .ul-track-panel {
-        --bracket: linear-gradient(var(--ul-accent), var(--ul-accent));
-        border-radius: 6px;
-        border-color: rgba(43, 130, 255, 0.4);
-        background:
-          var(--bracket) 0 0 / 26px 2px, var(--bracket) 0 0 / 2px 26px,
-          var(--bracket) 100% 0 / 26px 2px, var(--bracket) 100% 0 / 2px 26px,
-          var(--bracket) 0 100% / 26px 2px, var(--bracket) 0 100% / 2px 26px,
-          var(--bracket) 100% 100% / 26px 2px, var(--bracket) 100% 100% / 2px 26px,
-          linear-gradient(150deg, rgba(2, 30, 74, 0.86), rgba(2, 14, 34, 0.8));
-        background-repeat: no-repeat;
-      }
-      [data-ul-theme="electro"] :is(.ul-btn, .ul-timing-wrap, .ul-badge, .ul-brand-mark, .ul-set-select, .ul-menu, .ul-menu-item, .ul-set-group) {
-        border-radius: 4px;
-      }
-      [data-ul-theme="electro"] .ul-ctrl-btn {
-        border-radius: 6px;
-      }
-      [data-ul-theme="electro"] .ul-ctrl-btn.play {
-        border-color: var(--ul-accent-hi);
-        background: linear-gradient(180deg, var(--ul-accent-hi), var(--ul-accent));
-        box-shadow: 0 0 22px -4px var(--ul-accent), inset 0 1px 0 rgba(255, 255, 255, 0.6);
-      }
-      [data-ul-theme="electro"] :is(.ul-set-card, .ul-menu) {
-        background: linear-gradient(180deg, #0c2550, #071426);
-      }
-      [data-ul-theme="electro"] .ul-set-card {
-        border-radius: 8px;
-      }
-      [data-ul-theme="electro"] .ul-theme-fx {
-        background: linear-gradient(100deg, #01215c, #03101f 55%, #1f3204);
-      }
+      ${shape("electro", `
+        :scope {
+          --lit: color-mix(in srgb, var(--ul-accent-2), #ffffff 17%);
+          --ul-raised: linear-gradient(180deg, color-mix(in srgb, var(--lit) 34%, transparent), ${b(14)});
+          --ul-raised-hover: linear-gradient(180deg, ${a(34)}, ${a(12)});
+          --ul-well: rgba(1, 10, 26, 0.6);
+        }
+        :scope :is(.ul-track-panel, .ul-shape-pic) {
+          --bracket: linear-gradient(var(--ul-accent), var(--ul-accent));
+          border-radius: 6px;
+          border: 1px solid color-mix(in srgb, var(--lit) 40%, transparent);
+          background:
+            var(--bracket) 0 0 / 26px 2px, var(--bracket) 0 0 / 2px 26px,
+            var(--bracket) 100% 0 / 26px 2px, var(--bracket) 100% 0 / 2px 26px,
+            var(--bracket) 0 100% / 26px 2px, var(--bracket) 0 100% / 2px 26px,
+            var(--bracket) 100% 100% / 26px 2px, var(--bracket) 100% 100% / 2px 26px,
+            linear-gradient(150deg, ${b(30, "rgba(3, 6, 12, 0.8)")}, ${b(12, "rgba(3, 6, 12, 0.8)")});
+          background-repeat: no-repeat;
+        }
+        :scope :is(.ul-btn, .ul-timing-wrap, .ul-badge, .ul-brand-mark, .ul-set-select, .ul-menu, .ul-menu-item, .ul-set-group) {
+          border-radius: 4px;
+        }
+        :scope .ul-ctrl-btn {
+          border-radius: 6px;
+        }
+        :scope .ul-ctrl-btn.play {
+          color: var(--ul-on-accent, #0b0d0c);
+          border-color: var(--ul-accent-hi);
+          background: linear-gradient(180deg, var(--ul-accent-hi), var(--ul-accent));
+          box-shadow: 0 0 22px -4px var(--ul-accent), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+        }
+        :scope :is(.ul-set-card, .ul-menu) {
+          background: linear-gradient(180deg, ${b(30, "#11151c")}, ${b(8, "#080f18")});
+        }
+        :scope .ul-set-card {
+          border-radius: 8px;
+        }
+      `)}
+
+      /* Submarine: a riveted hull, a porthole and depth gauges. */
+      ${shape("hydro", `
+        :scope {
+          --ul-raised: linear-gradient(180deg, ${a(30, "rgba(2, 20, 34, 0.7)")}, ${a(10, "rgba(2, 20, 34, 0.7)")});
+          --ul-raised-hover: linear-gradient(180deg, ${a(55, "rgba(2, 20, 34, 0.7)")}, ${a(25, "rgba(2, 20, 34, 0.7)")});
+          --ul-raised-shadow: inset 0 1px 0 rgba(220, 245, 255, 0.35), inset 0 0 12px ${a(18)}, 0 6px 14px -8px rgba(0, 0, 0, 0.8);
+          --ul-edge: ${a(45)};
+          --ul-well: rgba(0, 9, 18, 0.6);
+          --ul-well-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.6), inset 0 0 0 1px ${a(22)};
+          --rivet: radial-gradient(circle at 42% 36%, #e6f2f7, #7d95a1 48%, #263842 62%, transparent 66%);
+          --rivets: var(--rivet) 13px 13px / 11px 11px, var(--rivet) calc(100% - 13px) 13px / 11px 11px,
+            var(--rivet) 13px calc(100% - 13px) / 11px 11px, var(--rivet) calc(100% - 13px) calc(100% - 13px) / 11px 11px;
+        }
+        :scope :is(.ul-track-panel, .ul-shape-pic) {
+          border: 2px solid ${a(50, "#2c4452")};
+          border-radius: 40px;
+          background: var(--rivets), linear-gradient(170deg, ${a(24, "rgba(2, 18, 31, 0.86)")}, ${a(7, "rgba(1, 10, 19, 0.88)")});
+          background-repeat: no-repeat;
+          box-shadow: inset 0 0 0 5px ${a(16, "rgba(3, 20, 32, 0.8)")}, inset 0 0 0 6px ${a(32)}, inset 0 30px 60px -40px ${a(70)}, 0 40px 80px -30px rgba(0, 0, 0, 0.75);
+        }
+        :scope .ul-track-panel {
+          padding: 32px 26px 28px;
+        }
+        :scope :is(.ul-set-card, .ul-menu) {
+          border: 2px solid ${a(45, "#22323c")};
+          background: linear-gradient(170deg, ${a(20, "#04172a")}, ${a(6, "#020d18")});
+        }
+        :scope .ul-set-card {
+          border-radius: 32px;
+          box-shadow: inset 0 0 0 4px ${a(14, "#03111d")}, inset 0 0 0 5px ${a(28)}, 0 40px 100px -20px rgba(0, 0, 0, 0.8);
+          padding: 4px;
+        }
+        :scope .ul-btn {
+          border-radius: 13px;
+        }
+        :scope .ul-brand-mark {
+          border-radius: 50%;
+        }
+        :scope .ul-ctrl-btn.play {
+          width: 64px;
+          height: 64px;
+          color: #ffffff;
+          border: 8px solid transparent;
+          background: radial-gradient(70% 42% at 38% 20%, rgba(255, 255, 255, 0.75), transparent) padding-box,
+            linear-gradient(180deg, ${a(92, "#ffffff")}, ${a(48, "#01263c")} 62%, ${a(24, "#01182a")}) padding-box,
+            conic-gradient(from 215deg, #eef6fa, #6c8593, #cfdde4, #546b78, #eef6fa) border-box;
+          box-shadow: inset 0 3px 8px rgba(0, 12, 26, 0.7), 0 0 0 1px #14222b, 0 0 26px -4px ${a(70)}, 0 12px 24px -10px rgba(0, 0, 0, 0.8);
+        }
+        :scope .ul-ctrl-btn.play:hover {
+          box-shadow: inset 0 3px 8px rgba(0, 12, 26, 0.7), 0 0 0 1px #14222b, 0 0 34px 0 ${a(85)}, 0 12px 24px -10px rgba(0, 0, 0, 0.8);
+        }
+        :scope .ul-ctrl-btn.play svg {
+          width: 18px;
+          height: 18px;
+          filter: drop-shadow(0 1px 2px rgba(0, 20, 40, 0.8));
+        }
+        /* The bolts of the porthole. */
+        :scope .ul-ctrl-btn.play::before {
+          --bolt: #21323c 1.6px, rgba(255, 255, 255, 0.55) 2px, transparent 2.6px;
+          content: "";
+          position: absolute;
+          inset: -8px;
+          background: radial-gradient(circle at 32px 4px, var(--bolt)), radial-gradient(circle at 56px 18px, var(--bolt)), radial-gradient(circle at 56px 46px, var(--bolt)),
+            radial-gradient(circle at 32px 60px, var(--bolt)), radial-gradient(circle at 8px 46px, var(--bolt)), radial-gradient(circle at 8px 18px, var(--bolt));
+        }
+        ${range} {
+          height: 24px;
+          background: repeating-linear-gradient(90deg, ${a(70)} 0 1px, transparent 1px 10%) 0 100% / 100% 5px no-repeat;
+        }
+        ${range}::-webkit-slider-runnable-track {
+          height: 6px;
+          background: linear-gradient(90deg, ${a(30)}, var(--ul-accent)) 0 0 / var(--fill, 50%) 100% no-repeat, rgba(0, 8, 16, 0.75);
+          box-shadow: inset 0 0 0 1px ${a(35)};
+        }
+        ${range}::-webkit-slider-thumb {
+          width: 14px;
+          height: 20px;
+          margin-top: -7px;
+          border-radius: 0;
+          background: var(--ul-accent-2);
+          clip-path: polygon(0 0, 100% 0, 61% 42%, 61% 100%, 39% 100%, 39% 42%);
+          box-shadow: none;
+        }
+      `)}
+
+      /* Forged: black iron with cut corners, still hot at the edges. */
+      ${shape("pyro", `
+        :scope {
+          --iron: ${a(7, "#35302d")};
+          --iron-2: ${a(5, "#171412")};
+          --ul-raised: linear-gradient(180deg, var(--iron), var(--iron-2));
+          --ul-raised-hover: linear-gradient(0deg, ${a(75, "#1b1614")}, var(--iron) 75%);
+          --ul-raised-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -2px 0 ${a(55, "#000000")}, 0 8px 16px -8px rgba(0, 0, 0, 0.9);
+          --ul-edge: ${a(34, "#15110f")};
+          --ul-well: rgba(0, 0, 0, 0.5);
+          --ul-well-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.7), inset 0 -1px 0 ${a(28)};
+          --brushed: repeating-linear-gradient(91deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 3px, rgba(0, 0, 0, 0.12) 3px 4px, transparent 4px 7px);
+        }
+        :scope :is(.ul-track-panel, .ul-shape-pic) {
+          corner-shape: bevel;
+          border: 1px solid ${a(55, "#1c1512")};
+          border-bottom: 3px solid var(--ul-accent);
+          border-radius: 24px;
+          background: radial-gradient(95% 30% at 50% 101%, ${a(60)}, ${b(28)} 45%, transparent), var(--brushed),
+            linear-gradient(165deg, color-mix(in srgb, var(--iron) 88%, transparent), color-mix(in srgb, var(--iron-2) 90%, transparent) 55%);
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 46px -14px ${a(75)}, 0 40px 80px -30px rgba(0, 0, 0, 0.85);
+        }
+        :scope :is(.ul-set-card, .ul-menu) {
+          corner-shape: bevel;
+          border-color: ${a(50, "#1c1512")};
+          background: radial-gradient(100% 90px at 50% 100%, ${a(28)}, transparent), var(--brushed), linear-gradient(180deg, var(--iron), var(--iron-2) 40%);
+        }
+        :scope .ul-set-card {
+          border-radius: 22px;
+        }
+        :scope :is(.ul-btn, .ul-ctrl-btn, .ul-brand-mark, .ul-set-icon-btn, .ul-menu, .ul-set-group) {
+          corner-shape: bevel;
+          border-radius: 10px;
+        }
+        :scope :is(.ul-timing-wrap, .ul-badge, .ul-set-select, .ul-set-search, .ul-set-text, .ul-menu-item, .ul-switch) {
+          corner-shape: bevel;
+          border-radius: 7px;
+        }
+        :scope .ul-switch::after {
+          corner-shape: bevel;
+          border-radius: 6px;
+        }
+        :scope .ul-ctrl-btn.play {
+          width: 62px;
+          height: 62px;
+          border-radius: 18px;
+          color: var(--ul-on-accent, #0b0d0c);
+          border-color: var(--ul-accent-hi);
+          background: radial-gradient(75% 60% at 50% 100%, color-mix(in srgb, var(--ul-accent), #ffffff 72%), transparent),
+            linear-gradient(0deg, var(--ul-accent-hi), var(--ul-accent) 55%, ${b(65, "var(--ul-accent)")});
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 30px -2px ${a(85)};
+        }
+        :scope .ul-track-title {
+          text-transform: uppercase;
+          letter-spacing: 0;
+          font-weight: 500;
+        }
+        ${range}::-webkit-slider-runnable-track {
+          corner-shape: bevel;
+          height: 8px;
+          border-radius: 3px;
+          background: linear-gradient(90deg, ${b(60, "#000000")}, var(--ul-accent) 70%, color-mix(in srgb, var(--ul-accent), #ffffff 70%)) 0 0 / var(--fill, 50%) 100% no-repeat, #0a0807;
+          box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
+        }
+        ${range}::-webkit-slider-thumb {
+          corner-shape: bevel;
+          width: 16px;
+          height: 20px;
+          margin-top: -6px;
+          border-radius: 5px;
+          background: linear-gradient(90deg, transparent 42%, var(--ul-accent) 42% 58%, transparent 58%), linear-gradient(180deg, #a3978f, #4b4340 55%, #2a2422);
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 12px ${a(80)};
+        }
+      `)}
+
+      /* Orbit: black glass, thin rings of light, and a small hole with a moon to press. */
+      ${shape("vortex", `
+        :scope {
+          --dark: color-mix(in srgb, var(--ul-ground, #03110f) 45%, #000000);
+          --ul-raised: linear-gradient(180deg, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.75));
+          --ul-raised-hover: radial-gradient(circle at 50% 130%, ${a(60)}, rgba(0, 0, 0, 0.65) 75%);
+          --ul-raised-shadow: inset 0 0 12px ${a(16)};
+          --ul-pressed-shadow: inset 0 0 14px ${a(45)};
+          --ul-edge: ${a(42)};
+          --ul-well: rgba(0, 0, 0, 0.6);
+          --ul-well-shadow: inset 0 0 0 1px ${a(20)};
+        }
+        :scope :is(.ul-track-panel, .ul-shape-pic) {
+          border: 1px solid ${a(55)};
+          border-radius: 34px;
+          background: radial-gradient(110% 40% at 50% 112%, ${a(34)}, transparent), color-mix(in srgb, var(--dark) 80%, transparent);
+          box-shadow: 0 0 0 6px rgba(0, 0, 0, 0.32), 0 0 0 7px ${a(26)}, 0 0 70px -10px ${a(45)}, inset 0 0 46px rgba(0, 0, 0, 0.65);
+        }
+        :scope :is(.ul-set-card, .ul-menu) {
+          border-color: ${a(50)};
+          background: radial-gradient(90% 30% at 50% 108%, ${a(24)}, transparent), var(--dark);
+        }
+        :scope .ul-set-card {
+          border-radius: 32px;
+          box-shadow: 0 0 0 6px rgba(0, 0, 0, 0.4), 0 0 0 7px ${a(24)}, 0 0 90px -20px ${a(60)};
+        }
+        :scope .ul-brand-mark {
+          border-radius: 50%;
+          color: var(--ul-accent);
+          background: radial-gradient(circle closest-side, #000000 72%, var(--ul-accent) 80%, ${a(20)});
+          box-shadow: 0 0 14px -2px var(--ul-accent);
+        }
+        :scope .ul-timing-wrap {
+          border-radius: 999px;
+          padding-inline: 18px;
+        }
+        :scope .ul-set-select {
+          border-color: var(--ul-edge);
+        }
+        :scope .ul-ctrl-btn.play {
+          width: 58px;
+          height: 58px;
+          margin: 0 9px;
+          color: #ffffff;
+          border: 3px solid transparent;
+          background: radial-gradient(circle closest-side, #000000 78%, ${a(45, "#000000")}) padding-box,
+            conic-gradient(from 60deg, ${a(25, "#000000")}, var(--ul-accent-2), var(--ul-accent), #ffffff 52%, var(--ul-accent), ${a(25, "#000000")}) border-box;
+          box-shadow: 0 0 26px -2px ${a(75)}, inset 0 0 14px ${a(45)};
+        }
+        :scope .ul-ctrl-btn.play:hover {
+          box-shadow: 0 0 38px 0 ${a(90)}, inset 0 0 18px ${a(60)};
+        }
+        :scope .ul-ctrl-btn.play::before {
+          content: "";
+          position: absolute;
+          inset: -14px;
+          border-radius: 50%;
+          background: radial-gradient(circle at 50% 4px, #ffffff 2px, var(--ul-accent) 3px, transparent 3.8px),
+            radial-gradient(circle closest-side, transparent calc(100% - 4.8px), ${a(55)} calc(100% - 4.4px) calc(100% - 3.6px), transparent calc(100% - 3.2px));
+        }
+        :scope .ul-ctrl-btn.play[aria-label="Pause"]::before {
+          animation: ul-spin 7s linear infinite;
+        }
+        :scope .ul-track-title {
+          font-weight: 350;
+          letter-spacing: 0.03em;
+        }
+        ${range}::-webkit-slider-runnable-track {
+          height: 2px;
+          background: linear-gradient(90deg, ${a(20)}, var(--ul-accent)) 0 0 / var(--fill, 50%) 100% no-repeat, rgba(255, 255, 255, 0.16);
+          box-shadow: none;
+        }
+        ${range}::-webkit-slider-thumb {
+          margin-top: -7px;
+          background: radial-gradient(circle closest-side, #000000 55%, #ffffff 64%, var(--ul-accent) 82%, ${a(40)});
+          box-shadow: 0 0 12px ${a(90)};
+        }
+      `)}
+
+      /* Carved: a wooden board, river stones and a drop of amber. */
+      ${shape("earth", `
+        :scope {
+          --wood: ${WOOD};
+          --ul-raised: linear-gradient(175deg, ${b(38, "#9a9284")}, ${b(34, "#5d574c")});
+          --ul-raised-hover: linear-gradient(175deg, ${b(38, "#b8b0a0")}, ${b(34, "#746d60")});
+          --ul-raised-shadow: inset 0 1.5px 1px rgba(255, 252, 235, 0.45), inset 0 -3px 4px rgba(20, 14, 4, 0.45), 0 2px 1px rgba(0, 0, 0, 0.5), 0 8px 14px -8px rgba(0, 0, 0, 0.9);
+          --ul-edge: rgba(24, 16, 6, 0.6);
+          --ul-well: rgba(16, 9, 3, 0.5);
+          --ul-well-shadow: inset 0 3px 6px rgba(8, 4, 0, 0.65), inset 0 -1px 0 rgba(255, 226, 170, 0.2);
+          --ul-ink: #fdf6e6;
+          --ul-ink-2: rgba(250, 236, 208, 0.76);
+        }
+        :scope :is(.ul-track-panel, .ul-shape-pic) {
+          corner-shape: scoop;
+          border: 2px solid ${a(20, "#120a04")};
+          border-radius: 20px;
+          background: var(--wood), linear-gradient(175deg, ${a(36, "#2f150c")}, ${a(20, "#1d0d07")});
+          box-shadow: inset 0 2px 0 rgba(255, 228, 176, 0.3), inset 0 -3px 0 rgba(0, 0, 0, 0.5), inset 0 0 0 8px rgba(0, 0, 0, 0.2), inset 0 0 0 9px rgba(255, 224, 170, 0.16),
+            0 36px 60px -26px rgba(0, 0, 0, 0.9);
+        }
+        :scope .ul-track-panel {
+          padding: 26px;
+        }
+        :scope :is(.ul-set-card, .ul-menu) {
+          border: 2px solid ${a(20, "#120a04")};
+          background: var(--wood), linear-gradient(178deg, ${a(24, "#22150c")}, ${a(12, "#160d07")});
+        }
+        :scope .ul-set-card {
+          corner-shape: scoop;
+          border-radius: 20px;
+        }
+        :scope .ul-set-group {
+          background: rgba(12, 7, 2, 0.42);
+        }
+        :scope :is(.ul-btn, .ul-set-select, .ul-brand-mark) {
+          border-radius: 15px 11px 17px 10px / 12px 16px 11px 15px;
+          text-shadow: 0 -1px 0 rgba(20, 12, 2, 0.6);
+        }
+        :scope .ul-ctrl-btn:not(.play) {
+          border-radius: 52% 48% 55% 45% / 48% 54% 46% 52%;
+        }
+        :scope .ul-ctrl-btn.play {
+          width: 62px;
+          height: 62px;
+          color: var(--ul-on-accent, #0b0d0c);
+          border: 3px solid ${a(30, "#1a0f06")};
+          border-radius: 49% 51% 47% 53% / 52% 48% 53% 47%;
+          background: radial-gradient(46% 30% at 38% 20%, rgba(255, 255, 255, 0.85), transparent),
+            radial-gradient(circle at 60% 82%, color-mix(in srgb, var(--ul-accent), #fff3cf 60%), transparent 48%),
+            radial-gradient(circle, var(--ul-accent) 40%, color-mix(in srgb, var(--ul-accent), #3a1a00 45%));
+          box-shadow: 0 1px 0 1px rgba(255, 226, 170, 0.25), 0 0 26px -6px var(--ul-accent), 0 14px 22px -12px rgba(0, 0, 0, 0.9);
+        }
+        ${range}::-webkit-slider-runnable-track {
+          height: 8px;
+          background: linear-gradient(90deg, ${b(90, "#1a1206")}, ${b(45, "var(--ul-accent)")} 60%, var(--ul-accent)) 0 0 / var(--fill, 50%) 100% no-repeat, rgba(10, 5, 1, 0.65);
+          box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 226, 170, 0.22);
+        }
+        ${range}::-webkit-slider-thumb {
+          width: 23px;
+          height: 17px;
+          margin-top: -4.5px;
+          border-radius: 48% 52% 46% 54% / 56% 48% 52% 44%;
+          background: radial-gradient(60% 40% at 42% 24%, rgba(255, 255, 255, 0.6), transparent), linear-gradient(180deg, ${b(18, "#cfc7b6")}, ${b(24, "#7c7567")});
+          box-shadow: 0 1px 1px rgba(0, 0, 0, 0.6), 0 5px 8px -3px rgba(0, 0, 0, 0.8);
+        }
+      `)}
+
       .ul-scene {
         position: absolute;
         inset: 0;
         width: 100%;
         height: 100%;
       }
-
-      [data-ul-theme="hydro"] .ul-theme-fx {
-        background:
-          radial-gradient(75vmax 46vmax at 60% -12%, rgba(120, 222, 255, 0.75), rgba(30, 140, 220, 0.4) 45%, transparent),
-          linear-gradient(180deg, rgba(8, 104, 176, 0.75), rgba(3, 52, 110, 0.72) 45%, rgba(1, 12, 34, 0.88));
-      }
-
-      [data-ul-theme="pyro"] .ul-theme-fx {
-        background:
-          radial-gradient(90vmax 42vmax at 50% 112%, rgba(255, 120, 30, 0.62), rgba(214, 40, 10, 0.3) 48%, transparent),
-          radial-gradient(50vmax 40vmax at 96% 0%, rgba(170, 24, 10, 0.4), transparent);
-      }
-
-      [data-ul-theme="vortex"] .ul-theme-fx {
-        background:
-          radial-gradient(26vmax 17vmax at 64% 54%, rgba(120, 255, 226, 0.5), transparent),
-          radial-gradient(78vmax 46vmax at 64% 54%, rgba(28, 200, 172, 0.55), rgba(8, 104, 108, 0.36) 45%, transparent),
-          linear-gradient(200deg, rgba(3, 34, 44, 0.7), rgba(1, 12, 16, 0.8));
-      }
-
-      [data-ul-theme="earth"] .ul-theme-fx {
-        background:
-          radial-gradient(60vmax 46vmax at 80% 40%, rgba(255, 206, 120, 0.8), rgba(226, 138, 52, 0.42) 22%, rgba(150, 78, 30, 0.24) 55%, transparent),
-          linear-gradient(180deg, rgba(52, 34, 24, 0.55), rgba(140, 78, 34, 0.5));
-      }
-      [data-ul-theme="earth"] .ul-theme-fx::before,
-      [data-ul-theme="earth"] .ul-theme-fx::after {
+      .ul-theme-fx[data-scene="earth"]::before,
+      .ul-theme-fx[data-scene="earth"]::after {
         content: "";
-        inset: auto 0 0;
-        height: 100%;
-        background:
-          ${ridgeSvg("#1f2712", "#56662f", 5)} bottom / 100% 34vh no-repeat,
-          ${ridgeSvg("#4d2f18", "#a86f38", 7)} bottom / 100% 48vh no-repeat;
+        background: var(--ul-hills-back);
       }
-      [data-ul-theme="earth"] .ul-theme-fx::after {
-        background: ${ridgeSvg("#0c0e07", "#242b15", 4)} bottom / 100% 21vh no-repeat;
+      .ul-theme-fx[data-scene="earth"]::after {
+        background: var(--ul-hills-front);
+      }
+
+      /* Theme creator: the lyrics stay in view beside it. */
+      #ul-settings-modal.ul-creating {
+        justify-content: flex-end;
+        padding-right: 28px;
+        background: none;
+        backdrop-filter: none;
+      }
+      .ul-creating .ul-set-card {
+        height: min(980px, 94vh);
+      }
+      .ul-set-heading {
+        margin: 6px 0 -4px;
+        font-size: 13.5px;
+        font-weight: 650;
+      }
+      .ul-tiles {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+        gap: 10px;
+      }
+      .ul-tile {
+        padding: 0 0 2px;
+        border: 0;
+        background: none;
+        color: var(--ul-ink-2);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .ul-tile-pic {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 92px;
+        margin-bottom: 6px;
+        box-sizing: border-box;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 14px;
+        background-color: rgba(255, 255, 255, 0.05);
+        background-size: cover;
+        background-position: center;
+        pointer-events: none;
+      }
+      .ul-tile:hover,
+      .ul-tile[aria-pressed="true"] {
+        color: #ffffff;
+      }
+      .ul-tile[aria-pressed="true"] .ul-tile-pic {
+        outline: 2px solid var(--ul-accent);
+        outline-offset: 3px;
+      }
+      .ul-set-row .ul-menu-cover {
+        margin-right: -2px;
+      }
+      .ul-set-row .ul-menu-cover + .ul-set-label {
+        flex: 1;
       }
 
       .ul-brand {
@@ -2227,7 +3034,7 @@
         border-radius: 9px;
         display: grid;
         place-items: center;
-        color: #04140a;
+        color: var(--ul-on-accent, #04140a);
         background: linear-gradient(145deg, var(--ul-accent-hi), var(--ul-accent-deep));
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.2),
           0 6px 14px -6px color-mix(in srgb, var(--ul-accent) 70%, transparent);
@@ -2291,7 +3098,8 @@
         max-width: var(--ul-cover-size, 340px);
       }
       .ul-track-panel .ul-panel-actions .ul-btn {
-        flex: 1;
+        flex: 1 1 auto;
+        padding-inline: 10px;
         justify-content: center;
       }
 
@@ -2343,7 +3151,7 @@
       #ul-beat-val {
         min-width: 54px;
         text-align: right;
-        font-variant-numeric: tabular-nums;
+        font-variant-numeric: tabular-nums lining-nums;
       }
 
       .ul-timing-wrap input[type="range"] {
@@ -2407,6 +3215,7 @@
       }
 
       .ul-ctrl-btn {
+        box-sizing: border-box;
         width: 42px;
         height: 42px;
         border-radius: 50%;
@@ -2489,6 +3298,7 @@
         border-radius: 999px;
         padding: 8px 15px;
         font: inherit;
+        white-space: nowrap;
         font-size: 12.5px;
         font-weight: 650;
         box-shadow: var(--ul-raised-shadow);
@@ -2881,7 +3691,8 @@
       }
 
       .ul-reduce-motion,
-      .ul-reduce-motion * {
+      .ul-reduce-motion *,
+      .ul-reduce-motion *::before {
         transition-duration: 0s !important;
         animation: none !important;
       }
@@ -2896,7 +3707,8 @@
         display: none;
         align-items: center;
         justify-content: center;
-        font-family: var(--font-family, "CircularSp", "Inter", system-ui, sans-serif);
+        font-family: var(--ul-ui-font, var(--font-family, "CircularSp", "Inter", system-ui, sans-serif));
+        font-synthesis-weight: none; /* a font without a bold gets no smeared one */
       }
 
       #ul-settings-modal.open {
@@ -2925,7 +3737,8 @@
       }
 
       @media (prefers-reduced-motion: reduce) {
-        #ul-settings-modal.open .ul-set-card { animation: none; }
+        #ul-settings-modal.open .ul-set-card,
+        .ul-ctrl-btn.play::before { animation: none !important; }
       }
 
       .ul-set-head {
@@ -3147,7 +3960,7 @@
         font-size: 12px;
         color: var(--ul-ink-2);
         text-align: right;
-        font-variant-numeric: tabular-nums;
+        font-variant-numeric: tabular-nums lining-nums;
       }
 
       .ul-set-select,
@@ -3360,7 +4173,7 @@
       .ul-btn-primary {
         background: linear-gradient(180deg, var(--ul-accent-hi), var(--ul-accent-deep));
         border-color: color-mix(in srgb, var(--ul-accent) 60%, transparent);
-        color: #04140a;
+        color: var(--ul-on-accent, #04140a);
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 20px -8px color-mix(in srgb, var(--ul-accent) 55%, transparent);
       }
 

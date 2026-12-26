@@ -419,9 +419,10 @@
 
   // A theme is a set of setting defaults (anything the user changed still wins), a background (scene), an interface
   // (shape) and two colours. Its lyric font is the interface's too. tintFromCover fills "song" from each cover.
+  const SONG_THEME = { scene: "song", shape: "song", coverRadius: 3, bgSat: 2.1, bgBright: 0.55 };
   const THEMES = {
     classic: { scene: "art", shape: "classic", main: "#1ed760", second: "#4da3ff" },
-    song: { scene: "song", shape: "song", coverRadius: 3 },
+    song: SONG_THEME,
     glass: { scene: "art", shape: "glass", main: "#8fd0ff", second: "#c9b6ff", glowColor: "#8fd0ff", activeHaloColor: "#8fd0ff", bgColor: "#10141c", bgBlur: 30, bgBright: 0.72, bgSat: 1.5, vigEdge: 0.3, vigWash: 0.8,
       coverRadius: 20, fontFamily: "'Segoe UI Variable Display', 'Segoe UI', sans-serif" },
     electro: { scene: "electro", shape: "electro", main: "#a8ec1c", second: "#0061e0", // UBAR green and blue
@@ -665,7 +666,7 @@
           ]),
         ]),
         section("Background", "Behind the lyrics.", [
-          color("bgColor", "Base colour", "#0b0b0f", { vars: cssVar("--ul-bg-color") }),
+          color("bgColor", "Base colour", "#0b0b0f", { vars: cssVar("--ul-bg-color"), onChange: () => applyAllSettings() }),
           range("overlayFade", "Open and close fade", 0.25, 0, 1.5, 0.05, { fmt: fmtSec, vars: cssVar("--ul-fade", "s") }),
           section("Album art", "Blurred cover behind everything.", [
             toggle("showArt", "Show album art", true, hide("ul-hide-art")),
@@ -807,7 +808,6 @@
         section("Providers", "Turned-off sources are skipped. Better sync always wins.", [
           toggle("src_unison", "Unison (community)", true, { effect: "reload" }),
           toggle("src_spicy", "Spicy Lyrics", true, { effect: "reload" }),
-          toggle("src_lrcred", "lrc.red (Apple Music catalogue)", true, { effect: "reload", desc: "Matches the exact recording, so remixes and live versions don't get mixed up." }),
           toggle("src_apple", "Apple Music", true, { effect: "reload", desc: "Through the community LyricsPlus server. No Apple account needed." }),
           toggle("src_qq", "QQ Music (word sync)", true, { effect: "reload" }),
           toggle("src_kugou", "KuGou (word sync)", true, { effect: "reload" }),
@@ -820,6 +820,7 @@
           toggle("src_csharp", "Local server (only if you run it)", false, { effect: "reload", desc: "Every source it used is now built in." }),
           toggle("src_lrclib", "LRCLIB", true, { effect: "reload" }),
           toggle("src_ovh", "lyrics.ovh (unsynced)", true, { effect: "reload" }),
+          toggle("src_lrcred", "lrc.red (Apple Music catalogue)", true, { effect: "reload", desc: "Matches the exact recording, so remixes and live versions don't get mixed up." }),
           section("Choosing", "Which result is shown.", [
             toggle("progressive", "Show the first result, then upgrade", true, { desc: "Off: wait for every source, show only the best." }),
             section("Waiting", "Slow sources.", [
@@ -955,7 +956,8 @@
     const pale = (white) => hexOf(main.map((v) => v + (1 - v) * white));
     const take = (theme, ids) => Object.fromEntries(ids.filter((id) => theme && id in theme).map((id) => [id, theme[id]]));
     THEMES[myThemeKey(look)] = {
-      ...take(THEMES[look.scene], ["bgGray", "bgBright", "vigEdge", "vigWash", "upcomingOpacity"]),
+      // Glass is cover art too, but brighter and sharper than Classic's.
+      ...take(THEMES[look.scene === "art" ? look.shape === "glass" && "glass" : look.scene], ["bgBlur", "bgSat", "bgGray", "bgBright", "vigEdge", "vigWash", "upcomingOpacity"]),
       ...take(THEMES[look.shape], ["coverRadius"]),
       ...take(Object.values(THEMES).find((t) => !t.mine && look.font && t.fontFamily === look.font), ["fontWeight", "letterSpacing"]),
       mine: true, scene: look.scene, shape: look.shape, main: look.main, second: look.second, fontFamily: look.font, bgColor: look.ground,
@@ -1075,7 +1077,7 @@
     } catch (err) {
       console.warn("[Upgraded Lyrics] Couldn't read the cover's colours:", err);
     }
-    THEMES.song = { scene: "song", shape: "song", coverRadius: 3, ...colors, main: colors.glowColor };
+    THEMES.song = { ...SONG_THEME, ...colors, main: colors.glowColor };
     if (themeNow().scene !== "song" || getTrackInfo()?.uri !== track.uri) return;
     for (const el of [overlayEl, modalEl]) {
       el.style.setProperty("--ul-song-1", THEMES.song.main || "");
@@ -1115,8 +1117,6 @@
       sungColor: toHex(`hsl(${hue}, 100%, 97%)`),
       dotColor: toHex(`hsl(${hue}, 90%, 86%)`),
       bgColor: toHex(`hsl(${hue}, 45%, 6%)`),
-      bgSat: 2.1,
-      bgBright: 0.55,
     };
   }
 
@@ -3093,6 +3093,7 @@
       /* Settings + Refresh under the sliders; moved to the top bar when the panel is hidden. */
       .ul-panel-actions {
         display: flex;
+        flex-wrap: wrap;
         gap: 10px;
         width: 100%;
         max-width: var(--ul-cover-size, 340px);
@@ -3209,8 +3210,10 @@
 
       .ul-controls {
         display: flex;
+        width: 100%;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 12px;
+        gap: 12px clamp(3px, (100% - 270px) / 5, 12px); /* narrow panels: closer together, then a second row */
         margin-top: 4px;
       }
 
@@ -6112,12 +6115,11 @@ function parseTtmlTime(value) {
     const own = parseTtml(localStorage.getItem(TRACK_TTML_PREFIX + track.uri), "richsync");
     if (own?.lines?.length) return { ...own, provider: "MY TTML" }; // the user's file beats every source
     const rank = { syllable: 3, line: 2, static: 1 };
-    // Tie order for equal sync types: Unison (community lyrics), Spicy Lyrics, lrc.red, Apple Music,
-    // the Chinese word-sync services, then the line-sync mirrors.
+    // Tie order for equal sync types: Unison (community lyrics), Spicy Lyrics, Apple Music,
+    // the Chinese word-sync services, the line-sync mirrors, then lrc.red.
     const providers = [
       ["unison", fetchUnisonLyrics],
       ["spicy", fetchSpicyLyrics],
-      ["lrcred", fetchLrcRed],
       ["apple", fetchAppleMusic],
       ["qq", fetchQQ],
       ["kugou", fetchKugou],
@@ -6130,6 +6132,7 @@ function parseTtmlTime(value) {
       ["csharp", fetchCSharpServer],
       ["lrclib", fetchLrclib],
       ["ovh", fetchLyricsOvh],
+      ["lrcred", fetchLrcRed],
     ].filter(([id]) => S(`src_${id}`)).map(([, fetchProvider]) => fetchProvider);
     if (aiWanted(track.uri)) providers.push(fetchAiSync);
     const manualAi = aiManualUris().includes(track.uri);

@@ -17,6 +17,7 @@ Built to make lyrics more accessible, customizable, and enjoyable.
 - 🎨 **Theme creator** – Mix any background, interface, colours and font, save as many themes as you like, and share them as a code. In **Settings > Appearance > Theme creator**.
 - 🤖 **AI Sync (optional)** – Ask AI to time every word when a song has no word sync. Off by default.
 - 🌐 **Many Lyrics Sources** – Checks over a dozen sources at once and shows the best-timed result. No API key needed.
+- 🥁 **Your own beats (`.tbml`)** – Add a file with a song's beats, and the dots, the background and the animated themes follow it.
 - 🎵 **Spotify Integration** – Works within the Spotify desktop experience through Spicetify.
 - 🛠️ **Actively Developed** – Improvements, fixes, and new features as development continues.
 
@@ -98,18 +99,47 @@ It uses [HyperSync](https://github.com/HyperAGILab/HyperSync), whose model is fo
 
 ---
 
-## 🥁 TBML Composer
+## 🥁 Your own beats (`.tbml`)
 
-An editor for `.tbml` (timed beats markup language) files: XML that says when each beat of a song starts and ends, how strong it is, and whether it belongs to a drop. **[Open it in your browser](https://upgraded-592.github.io/Upgraded-Lyrics/TbmlComposer/)**, nothing to install. Your audio and beats stay on your computer.
+TBML (Timed Beats Markup Language) is an XML file with the beats of one song. When a song has one, the dots, the background and the animated themes follow it instead of Spotify's loudness data.
 
-1. **Import**: add the song's audio, and a `.tbml` file if you have one.
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<tbml version="1.0">
+  <body dur="3:05.200">
+    <beat begin="0:42.100" end="0:42.560" strength="0.85"/>
+    <beat begin="0:42.560" end="0:43.020" strength="1" drop="true"/>
+  </body>
+</tbml>
+```
+
+| Attribute | Meaning |
+| --- | --- |
+| `begin`, `end` | When the beat hits and when it has faded out. Same time formats as TTML: `0:42.100`, `42.1s` or `42100ms` |
+| `strength` | How hard it hits, from 0 to 1 |
+| `drop` | `true` if the beat is part of a beat drop: it then hits 1.5 times harder. Leave it out otherwise |
+
+`dur`, the song's length, is optional and not used yet.
+
+Under **Edit song**:
+
+- **Save TBML** makes a file from Spotify's own beats, to use as it is or correct by hand. Spotify doesn't mark drops, so those are estimated from jumps in loudness: check them. Songs Spotify has no analysis for can't be saved.
+- **Add TBML** uses a file for the current song, and **Remove TBML** goes back to Spotify's loudness data.
+
+The Sync sliders move the lyrics, not the beats in a file.
+
+### TBML Composer
+
+An editor for `.tbml` files. **[Open it in your browser](https://upgraded-592.github.io/Upgraded-Lyrics/TbmlComposer/)**, nothing to install. Your audio and beats stay on your computer.
+
+1. **Import**: add the song's audio, and the file from **Save TBML** if you have one.
 2. **Sync**: press Space on every beat while the song plays. The strength comes from the music.
 3. **Timeline**: drag beats to move them, their sides to change their length and their top to change their strength. Drag across the **Drops** row to mark a drop.
-4. **Export**: copy or download the file.
+4. **Export**: download the file, then use **Add TBML** in Upgraded Lyrics.
 
 YouTube links need [Composer Bridge](https://github.com/better-lyrics/composer-bridge) running, with `https://upgraded-592.github.io` added to the allowed origins in its networking settings. Or run `TbmlComposer\start.ps1` from a copy of this repository, which Bridge accepts as it is.
 
-The look, the themes and the shortcut presets come from [Composer](https://github.com/better-lyrics/composer) by Better Lyrics (AGPL-3.0). After changing themes or shortcuts, run `node tests/composer.mjs`.
+The look, the themes and the shortcut presets come from [Composer](https://github.com/better-lyrics/composer) by Better Lyrics (AGPL-3.0). After changing themes or shortcuts, run `node tests/composer.mjs`. After changing how `.tbml` is read or written, run `node tests/tbml.mjs`.
 
 ---
 

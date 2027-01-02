@@ -75,6 +75,7 @@
   }
   // A TTML file added for one song (Edit song), stored apart: it can be large.
   const TRACK_TTML_PREFIX = "upgraded-lyrics:TRACK_TTML:";
+  const TRACK_TBML_PREFIX = "upgraded-lyrics:TRACK_TBML:"; // and its beats, from a TBML file
   const getTrackOverride = (uri) => (uri && readTrackOverrides()[uri]) || {};
   function setTrackOverride(uri, patch) {
     if (!uri) return;
@@ -236,6 +237,7 @@
       audioEnvelope = {
         uri,
         segs,
+        beats: data.beats || [], // [{ start, duration }] in seconds: what Save TBML writes
         floor: peaks[Math.floor(peaks.length * 0.1)],
         ceil: peaks[peaks.length - 1],
       };
@@ -274,13 +276,32 @@
     return Math.min(1, Math.max(0, n));
   }
 
+  // This song's own beats, from a TBML file (Edit song): [{ start, end, strength, drop }] or null.
+  // They replace the loudness above. Each hits at once, then fades out by its end.
+  let trackBeats = null;
+  const DROP_BOOST = Math.sqrt(1.5); // what follows the level squares it, so a drop ends up 1.5x stronger
+  function beatAt(ms) {
+    const beat = trackBeats[lastStarted(trackBeats, ms)];
+    if (ms < beat.start || ms >= beat.end) return 0;
+    return beat.strength * (beat.drop ? DROP_BOOST : 1) * (1 - (ms - beat.start) / (beat.end - beat.start));
+  }
+  // How far the lyrics' clock is from the music: the Sync sliders, and the drift it allows itself (resyncMs).
+  // Beats in a file are timed to the music itself.
+  const lyricsShiftMs = () => getSmoothProgressMs() - Spicetify.Player.getProgress();
+  function musicLevelAt(progressMs) {
+    if (trackBeats) return beatAt(progressMs - lyricsShiftMs());
+    return audioEnvelope?.uri === currentTrackUri ? loudnessAt(progressMs) : null;
+  }
+
   // What Electro's wave follows. Spotify has no analysis for some songs: then it is the singing,
   // one hit for each word (or line).
   let sung = { lyrics: null, hits: [] };
   function musicSource() {
+    const shift = trackBeats ? lyricsShiftMs() : 0;
+    const own = trackBeats && { level: (ms) => beatAt(ms - shift) };
     if (audioEnvelope?.uri === currentTrackUri) {
       // songOffsetMs corrects the lyrics, not the music.
-      return { level: (ms) => loudnessAt(ms - songOffsetMs), notes: (ms) => audioEnvelope.segs[lastStarted(audioEnvelope.segs, ms - songOffsetMs)].notes };
+      return { level: (ms) => loudnessAt(ms - songOffsetMs), notes: (ms) => audioEnvelope.segs[lastStarted(audioEnvelope.segs, ms - songOffsetMs)].notes, ...own };
     }
     if (sung.lyrics !== currentLyrics) {
       const starts = currentLyrics?.type === "static" ? [] : (currentLyrics?.lines || []).flatMap((line) => {
@@ -299,11 +320,12 @@
         const word = lastStarted(hits, ms);
         return Array.from({ length: 12 }, (_, note) => Math.abs(Math.sin(word * 7.3 + note * 2.1)));
       },
+      ...own,
     };
   }
 
   function updateGapRows(progressMs) {
-    const beat = audioEnvelope?.uri === currentTrackUri ? loudnessAt(progressMs) : null;
+    const beat = musicLevelAt(progressMs);
     const sensitivity = getBeatSensitivity() / 100;
     const unlitA = S("dotUnlitA");
     const unlitScale = S("dotUnlitScale");
@@ -340,7 +362,7 @@
   function updateBeatReaction(progressMs) {
     vignetteEl ??= overlayEl?.querySelector(".ul-bg-vignette");
     if (!vignetteEl) return;
-    const beat = S("beatBg") && audioEnvelope?.uri === currentTrackUri && isTrackPlaying() ? loudnessAt(progressMs) : null;
+    const beat = S("beatBg") && isTrackPlaying() ? musicLevelAt(progressMs) : null;
     const target = beat === null ? 0 : (getBeatSensitivity() / 100) * beat * beat;
     beatLevel += (target - beatLevel) * 0.25;
     const opacity = (1 - S("beatBgStrength") * beatLevel).toFixed(2);
@@ -3111,7 +3133,8 @@
         width: 100%;
         max-width: var(--ul-cover-size, 340px);
       }
-      .ul-song-edit[hidden] {
+      .ul-song-edit[hidden],
+      .ul-song-edit [hidden] {
         display: none;
       }
       .ul-song-edit input[type="text"] {
@@ -4256,6 +4279,12 @@
               <input type="file" id="ul-edit-ttml-file" accept=".ttml,.xml,application/ttml+xml" hidden />
             </div>
             <div class="ul-panel-actions">
+              <button class="ul-btn" id="ul-edit-tbml" title="Use your own timed beats (.tbml) for this song">Add TBML</button>
+              <button class="ul-btn" id="ul-edit-tbml-remove" hidden>Remove TBML</button>
+              <button class="ul-btn" id="ul-edit-tbml-save" title="Save Spotify's beats for this song as a .tbml file you can correct">Save TBML</button>
+              <input type="file" id="ul-edit-tbml-file" accept=".tbml,.xml" hidden />
+            </div>
+            <div class="ul-panel-actions">
               <button class="ul-btn" id="ul-edit-save">Search</button>
               <button class="ul-btn" id="ul-edit-reset">Reset song</button>
             </div>
@@ -4291,6 +4320,8 @@
     const songVal = overlayEl.querySelector("#ul-song-val");
     const ttmlFile = overlayEl.querySelector("#ul-edit-ttml-file");
     const ttmlRemove = overlayEl.querySelector("#ul-edit-ttml-remove");
+    const tbmlFile = overlayEl.querySelector("#ul-edit-tbml-file");
+    const tbmlRemove = overlayEl.querySelector("#ul-edit-tbml-remove");
     const showSongOffset = (v) => {
       songVal.textContent = `${v >= 0 ? "+" : ""}${v}ms`;
       paintRange(songSlider);
@@ -4305,6 +4336,7 @@
       songSlider.value = String(fix.offsetMs || 0);
       showSongOffset(fix.offsetMs || 0);
       ttmlRemove.hidden = !t || localStorage.getItem(TRACK_TTML_PREFIX + t.uri) === null;
+      tbmlRemove.hidden = !t || localStorage.getItem(TRACK_TBML_PREFIX + t.uri) === null;
     };
     const searchAgain = () => {
       lyricsCache.delete(currentTrackUri);
@@ -4330,10 +4362,11 @@
     for (const input of [editTitle, editArtist])
       input.addEventListener("keydown", (e) => e.key === "Enter" && saveSongEdit());
     const ttmlBtn = overlayEl.querySelector("#ul-edit-ttml");
-    const ttmlProblem = (msg) => { // on the button: UBAR has no notification toasts
-      ttmlBtn.textContent = msg;
-      setTimeout(() => (ttmlBtn.textContent = "Add TTML"), 3000);
+    const noteOn = (btn, label) => (msg) => { // on the button: UBAR has no notification toasts
+      btn.textContent = msg;
+      setTimeout(() => (btn.textContent = label), 3000);
     };
+    const ttmlProblem = noteOn(ttmlBtn, "Add TTML");
     ttmlBtn.addEventListener("click", () => ttmlFile.click());
     ttmlFile.addEventListener("change", async () => {
       const uri = getTrackInfo()?.uri;
@@ -4358,8 +4391,52 @@
       fillSongEdit();
       searchAgain();
     });
+    const tbmlBtn = overlayEl.querySelector("#ul-edit-tbml");
+    const tbmlProblem = noteOn(tbmlBtn, "Add TBML");
+    tbmlBtn.addEventListener("click", () => tbmlFile.click());
+    tbmlFile.addEventListener("change", async () => {
+      const uri = getTrackInfo()?.uri;
+      const text = await tbmlFile.files[0]?.text();
+      tbmlFile.value = ""; // the same file can be picked again
+      if (!uri || text === undefined) return;
+      try {
+        parseTbml(text);
+      } catch (err) {
+        tbmlProblem(err.message);
+        return;
+      }
+      try {
+        localStorage.setItem(TRACK_TBML_PREFIX + uri, text);
+      } catch (_) {
+        tbmlProblem("Storage full: file not saved");
+        return;
+      }
+      loadTrackBeats();
+      fillSongEdit();
+    });
+    tbmlRemove.addEventListener("click", () => {
+      localStorage.removeItem(TRACK_TBML_PREFIX + getTrackInfo()?.uri);
+      loadTrackBeats();
+      fillSongEdit();
+    });
+    const tbmlSave = overlayEl.querySelector("#ul-edit-tbml-save");
+    const tbmlSaveNote = noteOn(tbmlSave, "Save TBML");
+    tbmlSave.addEventListener("click", () => {
+      const track = getTrackInfo();
+      if (!track || audioEnvelope?.uri !== track.uri || !audioEnvelope.beats.length) {
+        tbmlSaveNote("Spotify has no beats for this song");
+        return;
+      }
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([tbmlOf(analysedBeats(), Spicetify.Player.getDuration())], { type: "application/xml" }));
+      link.download = `${track.origArtists} - ${track.origTitle}`.replace(/[\\/:*?"<>|]/g, "_") + ".tbml";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    });
     overlayEl.querySelector("#ul-edit-reset").addEventListener("click", () => {
       localStorage.removeItem(TRACK_TTML_PREFIX + getTrackInfo()?.uri);
+      localStorage.removeItem(TRACK_TBML_PREFIX + getTrackInfo()?.uri);
+      loadTrackBeats();
       setTrackOverride(getTrackInfo()?.uri, { title: "", artist: "", offsetMs: 0 });
       songOffsetMs = 0;
       fillSongEdit();
@@ -4855,6 +4932,79 @@ function parseTtmlTime(value) {
 
   return null;
 }
+
+  // TBML (Timed Beats Markup Language): one <beat begin end strength drop> per beat, times as in TTML.
+  // Throws with a message for the user: these files are corrected by hand.
+  function parseTbml(tbml) {
+    const xml = new DOMParser().parseFromString(tbml, "application/xml");
+    if (xml.querySelector("parsererror") || xml.documentElement.localName !== "tbml") throw new Error("Not a TBML file");
+    const beats = Array.from(xml.getElementsByTagNameNS("*", "beat"), (el, i) => {
+      const start = parseTtmlTime(el.getAttribute("begin"));
+      const end = parseTtmlTime(el.getAttribute("end"));
+      const strength = Number(el.getAttribute("strength")?.trim() || NaN);
+      const drop = el.getAttribute("drop") ?? "false";
+      if (start === null || end === null || end <= start) throw new Error(`Beat ${i + 1}: wrong begin or end`);
+      if (!(strength >= 0 && strength <= 1)) throw new Error(`Beat ${i + 1}: strength must be 0 to 1`);
+      if (drop !== "true" && drop !== "false") throw new Error(`Beat ${i + 1}: drop must be true or false`);
+      return { start, end, strength, drop: drop === "true" };
+    });
+    if (!beats.length) throw new Error("No beats in that file");
+    return beats.sort((a, b) => a.start - b.start);
+  }
+
+  function tbmlOf(beats, durationMs) {
+    const time = (ms) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(3).padStart(6, "0")}`;
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<tbml version="1.0">',
+      `  <body dur="${time(Math.round(durationMs))}">`,
+      ...beats.map((b) => `    <beat begin="${time(b.start)}" end="${time(b.end)}" strength="${b.strength}"${b.drop ? ' drop="true"' : ""}/>`),
+      "  </body>",
+      "</tbml>",
+      "",
+    ].join("\n");
+  }
+
+  // Spotify's beats for the current song. It gives times only: the strength is the loudest moment in each beat.
+  function analysedBeats() {
+    const { segs, beats } = audioEnvelope;
+    const dbs = [];
+    const found = beats.map((b) => {
+      const start = Math.round(b.start * 1000);
+      const end = Math.round((b.start + b.duration) * 1000);
+      const inside = segs.filter((s) => s.peakAt >= start && s.peakAt < end);
+      dbs.push(inside.length ? Math.max(...inside.map((s) => s.lMax)) : dbs.at(-1) ?? -60);
+      return { start, end, strength: Number(Math.max(loudnessAt(start), ...inside.map((s) => loudnessAt(s.peakAt))).toFixed(2)), drop: false };
+    });
+    for (const [from, to] of findDrops(dbs)) for (const beat of found.slice(from, to)) beat.drop = true;
+    return found.filter((b) => b.end > b.start);
+  }
+
+  // Spotify doesn't mark drops, so this is an estimate: where the music jumps to about its loudest and
+  // stays there, for 16 to 32 beats. Takes each beat's loudness in dB, returns [first, past the last].
+  function findDrops(dbs) {
+    const mean = (from, to) => dbs.slice(from, to).reduce((sum, db) => sum + db, 0) / (to - from);
+    const count = dbs.length - 15;
+    if (count < 9) return [];
+    const after = Array.from({ length: count }, (_, i) => mean(i, i + 16));
+    const jumps = after.map((db, i) => (i < 8 ? 0 : db - mean(i - 8, i)));
+    const loud = [...after].sort((a, b) => a - b)[Math.floor(count * 0.9)];
+    return jumps.flatMap((jump, i) => {
+      const best = Math.max(...jumps.slice(Math.max(0, i - 16), i + 17));
+      if (jump < 2.5 || jump < best || after[i] < loud - 3) return [];
+      let end = i + 16;
+      while (end < i + 32 && end < dbs.length && mean(end - 8, end) >= after[i] - 3) end++;
+      return [[i, end]];
+    });
+  }
+
+  function loadTrackBeats() {
+    try {
+      trackBeats = parseTbml(localStorage.getItem(TRACK_TBML_PREFIX + currentTrackUri));
+    } catch (_) {
+      trackBeats = null; // no file for this song
+    }
+  }
 
   function parseTtml(ttml, syncType) {
     if (typeof ttml !== "string" || !ttml.trim()) return null;
@@ -6635,6 +6785,7 @@ function parseTtmlTime(value) {
 
     currentTrackUri = track.uri;
     songOffsetMs = getTrackOverride(track.uri).offsetMs || 0;
+    loadTrackBeats();
     fillSongEdit?.();
     lastSpotifyProgress = 0;
     lastSpotifyPerfTime = 0;

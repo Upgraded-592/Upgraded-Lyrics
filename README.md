@@ -98,6 +98,21 @@ It uses [HyperSync](https://github.com/HyperAGILab/HyperSync), whose model is fo
 
 ---
 
+## 🥁 TBML Composer
+
+An editor for `.tbml` (timed beats markup language) files: XML that says when each beat of a song starts and ends, how strong it is, and whether it belongs to a drop. **[Open it in your browser](https://upgraded-592.github.io/Upgraded-Lyrics/TbmlComposer/)**, nothing to install. Your audio and beats stay on your computer.
+
+1. **Import**: add the song's audio, and a `.tbml` file if you have one.
+2. **Sync**: press Space on every beat while the song plays. The strength comes from the music.
+3. **Timeline**: drag beats to move them, their sides to change their length and their top to change their strength. Drag across the **Drops** row to mark a drop.
+4. **Export**: copy or download the file.
+
+YouTube links need [Composer Bridge](https://github.com/better-lyrics/composer-bridge) running, with `https://upgraded-592.github.io` added to the allowed origins in its networking settings. Or run `TbmlComposer\start.ps1` from a copy of this repository, which Bridge accepts as it is.
+
+The look, the themes and the shortcut presets come from [Composer](https://github.com/better-lyrics/composer) by Better Lyrics (AGPL-3.0). After changing themes or shortcuts, run `node tests/composer.mjs`.
+
+---
+
 ## 🌐 Lyrics Sources
 
 [Unison](https://unison.betterlyrics.org), [lrc.red](https://lrc.red), Apple Music (through the community LyricsPlus server), Spicy Lyrics, Better Lyrics, QQ Music, KuGou, Kuwo, AMLL, lrc.cx, [LRCLIB](https://lrclib.net) and lyrics.ovh.

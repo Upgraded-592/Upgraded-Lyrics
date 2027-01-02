@@ -1,0 +1,1724 @@
+<!doctype html>
+<!-- TBML Composer: an editor for .tbml beat files. The look, colours and shortcuts follow Composer by Better Lyrics
+     (https://github.com/better-lyrics/composer, AGPL-3.0). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TBML Composer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%23818cf8'/%3E%3Cpath d='M7 10v4M10.3 7v10M13.7 9v6M17 11v2' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+@import url("https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Geist+Mono:wght@500;600&display=swap");
+:root {
+  color-scheme: dark;
+  /* Theme colours. applyTheme() sets them; these are the Default theme, for the first paint. */
+  --bg: #28292c; --bg-dark: #1a1a1c; --bg-elevated: #3e3e41; --ink: #ffffff; --ruler: #aaaaaa;
+  --accent: #818cf8; --accent-dark: #6470dc; --accent-text: #a5b4fc; --on-accent: #ffffff;
+  --drop: #f5a623; --danger: #b45555; --danger-text: #ffe5e5; --error: #ff7a85;
+  --wave: #737476; --played: #818cf8; --snap: #ffd66b; --onset: #4fd6c0;
+  --lift: .07; --shade: 0 0 0; --shade-strength: .45;
+  --muted: color-mix(in oklab, var(--ink) 55%, var(--bg));
+  --label: color-mix(in oklab, var(--ink) 72%, var(--bg));
+  --layer-1: color-mix(in oklab, var(--ink) 4%, transparent);
+  --layer-2: color-mix(in oklab, var(--ink) 7%, transparent);
+  --layer-3: color-mix(in oklab, var(--ink) 11%, transparent);
+  --edge: color-mix(in oklab, var(--ink) 9%, transparent);
+  --divider: color-mix(in oklab, var(--ink) 5.5%, transparent);
+  --pop: color-mix(in oklab, var(--ink) 4.5%, var(--bg));
+  --well: color-mix(in oklab, var(--bg-dark) 55%, var(--bg));
+  --well-edge: inset 0 0 0 1px color-mix(in oklab, var(--ink) 6%, var(--well)), inset 0 2px 0 rgb(var(--shade) / calc(var(--shade-strength) * 1.1)), inset 0 3.5px 6px -3.5px rgb(var(--shade) / calc(var(--shade-strength) * 1.35)), 0 1px 0 rgb(255 255 255 / calc(var(--lift) * .6));
+  --raised-edge: inset 0 0 0 1px var(--edge), inset 0 1px 0 rgb(255 255 255 / var(--lift));
+  --raised-face: var(--layer-2); --raised-face-hover: var(--layer-3);
+  --cap: color-mix(in oklab, var(--ink) 8%, var(--bg));
+  --display: color-mix(in oklab, var(--bg-dark) 75%, var(--bg));
+  --knob: color-mix(in oklab, var(--ink) 5%, var(--bg));
+  --gutter: color-mix(in oklab, var(--bg) 40%, var(--bg-dark));
+  --mono: "Geist Mono", ui-monospace, Consolas, monospace;
+  --ease: 150ms cubic-bezier(.22, 1, .36, 1);
+}
+:root[data-scheme="light"] {
+  --lift: .95; --shade: 40 40 60; --shade-strength: .16;
+  --pop: color-mix(in oklab, var(--bg-dark) 30%, white);
+  --well: color-mix(in oklab, var(--bg-dark) 80%, var(--bg));
+  --cap: var(--bg-elevated); --display: var(--bg-dark); --knob: #fff;
+  --gutter: color-mix(in oklab, var(--bg-dark) 60%, var(--bg));
+  --raised-edge: inset 0 1px 0 rgb(255 255 255 / .95), inset 0 0 0 1px var(--edge), 0 1px 2px rgb(var(--shade) / .12);
+  --raised-face: linear-gradient(#fff, color-mix(in oklab, var(--ink) 3%, white));
+  --raised-face-hover: linear-gradient(color-mix(in oklab, var(--ink) 2%, white), color-mix(in oklab, var(--ink) 6%, white));
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-dark); color: var(--ink);
+  font: 500 14px/1.4 "Satoshi", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+button:disabled { opacity: .4; cursor: default; }
+button:focus-visible, .knob:focus-visible { outline: none; background-image: linear-gradient(var(--layer-3), var(--layer-3)); }
+svg { flex: none; }
+kbd { font: 500 11px/1 var(--mono); color: var(--muted); background: color-mix(in oklab, var(--bg-elevated) 70%, transparent); border-radius: 5px; padding: 3px 5px; }
+
+header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; height: 56px; padding: 0 16px; flex: none; }
+.project { display: flex; align-items: center; gap: 12px; min-width: 0; font-weight: 700; }
+.project svg { color: var(--accent); }
+.project span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tray { display: flex; align-items: center; gap: 4px; height: 36px; padding: 4px; border-radius: 12px; background: var(--well); box-shadow: var(--well-edge); }
+.tray > button { height: 28px; min-width: 28px; padding: 0 8px; border-radius: 8px; color: var(--label); transition: background-color var(--ease), color var(--ease); }
+.tray > button:hover:not(:disabled) { background: var(--layer-1); color: var(--ink); }
+.tray > button[aria-pressed="true"] { color: var(--ink); background: color-mix(in oklab, var(--accent) 12%, var(--cap)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 30%, transparent); }
+.tray > button[aria-pressed="true"] kbd { color: var(--accent-text); }
+.tabs > button { padding: 0 12px; }
+.tabs > button[aria-selected="true"] { color: var(--ink); background: var(--cap); box-shadow: var(--raised-edge); }
+.tabs > button[aria-selected="true"] kbd { color: var(--accent-text); background: color-mix(in oklab, var(--accent) 16%, transparent); }
+
+main { flex: 1; min-height: 0; margin: 0 8px; border-radius: 16px; background: var(--bg); box-shadow: var(--raised-edge); overflow: hidden; position: relative; }
+.view { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.center { align-items: center; justify-content: center; gap: 20px; padding: 24px; overflow: auto; }
+.raised { height: 36px; padding: 0 14px; border-radius: 12px; background: var(--raised-face); box-shadow: var(--raised-edge); font-weight: 600; white-space: nowrap; }
+.raised:hover:not(:disabled) { background: var(--raised-face-hover); }
+.lit { background: var(--accent-dark); color: var(--on-accent); box-shadow: inset 0 1px 0 rgb(255 255 255 / .18); }
+.lit:hover:not(:disabled) { background: color-mix(in oklab, var(--accent-dark) 88%, var(--on-accent)); }
+.field { height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--well); box-shadow: var(--well-edge); outline: none; min-width: 0; user-select: text; }
+.field:focus { box-shadow: var(--well-edge), 0 0 0 1.5px var(--accent); }
+.field::placeholder { color: var(--muted); }
+.hint { color: var(--muted); font-size: 13px; }
+
+#import { background: color-mix(in oklab, var(--bg-dark) 50%, var(--bg)); }
+#import::before { content: ""; position: absolute; inset: 7px; border: 1px dashed var(--edge); border-radius: 11px; pointer-events: none; }
+body.dropping #import::before { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 6%, transparent); }
+.cards { display: grid; gap: 12px; width: min(500px, 100%); }
+.card { display: flex; align-items: center; gap: 14px; padding: 10px; border-radius: 18px; background: var(--layer-1); box-shadow: var(--raised-edge); }
+.card i { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 10px; background: color-mix(in oklab, var(--accent) 14%, var(--bg)); color: var(--accent-text); }
+.card.beats-card i { background: color-mix(in oklab, var(--drop) 14%, var(--bg)); color: var(--drop); }
+.card div { flex: 1; min-width: 0; }
+.card b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.or { display: flex; align-items: center; gap: 12px; width: min(500px, 100%); }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--divider); }
+.youtube { display: flex; gap: 8px; width: min(500px, 100%); }
+.youtube .field { flex: 1; }
+
+.bpm { display: flex; gap: 48px; text-align: center; }
+.bpm b { display: block; font: 600 44px/1.1 var(--mono); color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.tap { width: 260px; height: 110px; border-radius: 22px; flex-direction: column; font-size: 20px; font-weight: 700; --face: color-mix(in oklab, var(--ink) 12%, var(--display));
+  background: linear-gradient(color-mix(in oklab, var(--ink) 4%, var(--face)), var(--face)); box-shadow: var(--raised-edge), 0 6px 0 color-mix(in oklab, var(--face) 55%, var(--display)); }
+.tap.down { translate: 0 5px; box-shadow: var(--raised-edge), 0 1px 0 color-mix(in oklab, var(--face) 55%, var(--display)); }
+:root[data-scheme="light"] .tap { --face: #fff; }
+.tap.tap.drop { --face: color-mix(in oklab, var(--drop) 45%, var(--display)); }
+
+.toolbar { display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 8px; flex: none; border-bottom: 1px solid var(--divider); }
+.toolbar output { min-width: 44px; text-align: center; font: 500 12px var(--mono); color: var(--accent-text); }
+.push { margin-left: auto; }
+.grid { display: flex; flex: none; border-bottom: 1px solid var(--divider); }
+.gutter { width: 46px; flex: none; background: var(--gutter); border-right: 1px solid var(--divider); color: var(--muted); font-size: 11px; }
+.gutter > div { display: grid; place-items: center; border-bottom: 1px solid var(--divider); }
+.scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--layer-3) transparent; }
+.inner { position: relative; min-width: 100%; }
+#wave { position: sticky; left: 0; display: block; height: 100px; cursor: pointer; }
+.lane { position: relative; border-top: 1px solid var(--divider); overflow: hidden; }
+#timeline { --row: 200px; }
+#beats { height: var(--row); }
+#drops { height: 36px; cursor: crosshair; background: var(--layer-1); }
+.beat { position: absolute; bottom: 6px; left: calc(var(--s) * var(--zoom) * 1px); width: max(3px, calc(var(--d) * var(--zoom) * 1px - 1px)); height: calc(26px + var(--k) * (var(--row) - 38px));
+  --agent: #6b8fc4; --fill: color-mix(in oklab, var(--agent) 30%, color-mix(in oklab, var(--ink) 11%, var(--bg)));
+  border-radius: min(10px, calc(var(--d) * var(--zoom) * .25px)); overflow: hidden; cursor: grab; background: linear-gradient(color-mix(in oklab, var(--ink) 6%, transparent), transparent 60%), var(--fill);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, white 9%, transparent), inset 0 0 0 1px color-mix(in oklab, var(--ink) 6%, transparent), 0 3px 8px -4px rgb(0 0 0 / .4);
+  display: grid; place-items: center; font-size: 12px; color: var(--ink); transition: background-color 200ms; }
+.beat.is-drop { --agent: var(--drop); }
+.beat.lit { --fill: color-mix(in oklab, var(--agent) 62%, color-mix(in oklab, var(--ink) 11%, var(--bg))); }
+.beat.sel { box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--agent) 70%, var(--ink)); z-index: 1; }
+.beat span { pointer-events: none; }
+.beat i { position: absolute; }
+.beat .l, .beat .r { inset-block: 0; width: min(8px, 30%); cursor: ew-resize; }
+.beat .l { left: 0; } .beat .r { right: 0; }
+.beat .t { inset: 0 0 auto; height: 9px; cursor: ns-resize; z-index: 1; }
+.beat .t::after { content: ""; position: absolute; top: 3px; left: 50%; width: min(16px, 50%); height: 2px; border-radius: 2px; translate: -50%; background: color-mix(in oklab, var(--ink) 45%, transparent); opacity: 0; }
+.beat:hover .t::after, .beat.sel .t::after { opacity: 1; }
+body.tiny .beat span { display: none; }
+.band { position: absolute; inset-block: 5px; left: calc(var(--s) * var(--zoom) * 1px); width: calc(var(--d) * var(--zoom) * 1px - 1px); border-radius: 8px; padding: 0 8px; overflow: hidden;
+  font-size: 12px; line-height: 25px; color: color-mix(in oklab, var(--drop) 30%, var(--ink)); background: color-mix(in oklab, var(--drop) 32%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--drop) 35%, transparent); pointer-events: none; }
+.ghost { position: absolute; inset-block: 0; background: color-mix(in oklab, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 60%, transparent); pointer-events: none; z-index: 3; }
+#playhead, #snapline { position: absolute; top: 0; bottom: 0; left: 0; width: 1.5px; background: var(--accent); pointer-events: none; z-index: 4; will-change: transform; }
+#playhead::before { content: ""; position: absolute; top: 4px; left: -5px; width: 11px; height: 15px; border-radius: 4px 4px 6px 6px; background: var(--accent); }
+#snapline { background: var(--snap); }
+#snapline.hit { background: repeating-linear-gradient(var(--onset) 0 5px, transparent 5px 11px); }
+.inspector { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; padding: 16px; }
+.inspector label { display: flex; align-items: center; gap: 8px; color: var(--label); font-size: 13px; }
+.inspector .field { width: 104px; font-family: var(--mono); font-size: 13px; }
+.inspector b { min-width: 110px; }
+
+input[type="range"] { appearance: none; width: 150px; height: 20px; background: none; cursor: pointer; --p: 50%; outline: none; }
+input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) var(--p), transparent 0), var(--well); box-shadow: var(--well-edge); }
+input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; background: #e9e9ee; box-shadow: 0 1px 4px rgb(0 0 0 / .5); }
+input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 50%, transparent); }
+input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) var(--p), transparent 0), var(--well); }
+input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: #e9e9ee; }
+
+#export { gap: 12px; padding: 16px; }
+.exporting { display: flex; gap: 8px; align-items: center; }
+.exporting .field { width: 340px; }
+pre { flex: 1; margin: 0; min-height: 0; overflow: auto; padding: 16px; border-radius: 12px; background: var(--display); box-shadow: var(--well-edge); font: 500 12.5px/1.6 var(--mono); color: var(--label); user-select: text; }
+
+footer { display: flex; align-items: center; gap: 24px; height: 68px; padding: 0 8px; flex: none; }
+#play { width: 48px; height: 40px; border-radius: 12px; background: var(--raised-face-hover); box-shadow: var(--raised-edge), 0 3px 0 rgb(var(--shade) / .35); }
+.time { min-width: 140px; padding: 4px 12px; border-radius: 10px; background: var(--display); box-shadow: var(--well-edge); font-family: var(--mono); }
+.time b { display: block; font-size: 21px; line-height: 1.15; font-weight: 600; color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.time small { display: flex; justify-content: space-between; gap: 12px; font-size: 11px; color: var(--muted); }
+#overview { flex: 1; min-width: 80px; height: 46px; border-radius: 10px; background: var(--display); box-shadow: var(--well-edge); cursor: pointer; }
+.pulse { display: flex; align-items: center; gap: 14px; height: 46px; padding: 0 24px; border-radius: 10px; background: var(--display); box-shadow: var(--well-edge); }
+.pulse i { width: 11px; height: 11px; border-radius: 50%; background: var(--ink); opacity: .9; will-change: transform; }
+.pulse.drop i { background: var(--drop); }
+.knob { display: flex; align-items: center; gap: 10px; font-size: 12px; line-height: 1.25; color: var(--muted); cursor: ns-resize; touch-action: none; border-radius: 10px; }
+.knob b { display: block; min-width: 40px; color: var(--ink); font-family: var(--mono); font-size: 13px; }
+#toast { position: absolute; right: 12px; bottom: 12px; max-width: min(520px, 90%); padding: 9px 16px; border-radius: 20px; background: color-mix(in oklab, var(--ink) 4.5%, var(--bg)); box-shadow: inset 0 0 0 1px var(--edge), 0 18px 40px -12px rgb(var(--shade) / .55); z-index: 9; font-size: 13px; }
+#toast.bad { color: var(--error); }
+@media (max-width: 1100px) { .tabs kbd, .volume, #theme-button span { display: none; } footer { gap: 12px; } }
+.no-hints :is(.tray, .tap, .inspector) kbd { display: none; }
+
+.actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.actions .raised { height: 34px; padding: 0 10px; border-radius: 10px; }
+#theme-button i { width: 16px; height: 16px; border-radius: 5px; background: linear-gradient(135deg, var(--bg) 50%, var(--accent) 50%); box-shadow: 0 0 0 1px var(--edge); }
+#theme-button span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+#theme-menu { position: fixed; inset: auto; margin: 0; width: 232px; max-height: 70vh; overflow: auto; padding: 6px; border: 0; border-radius: 14px; color: var(--ink); background: var(--pop); box-shadow: inset 0 0 0 1px var(--edge), 0 18px 40px -12px rgb(var(--shade) / .55); }
+#theme-menu button { display: flex; justify-content: flex-start; gap: 10px; width: 100%; padding: 7px 8px; border-radius: 9px; text-align: left; }
+#theme-menu button:hover, #theme-menu button[aria-checked="true"] { background: var(--layer-2); }
+#theme-menu .all { margin-top: 4px; color: var(--muted); }
+#theme-menu small { display: block; color: var(--muted); font-size: 11.5px; }
+.swatch { display: grid; grid-template-columns: 1fr 1fr; width: 28px; height: 28px; flex: none; border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 1px rgb(127 127 127 / .3); }
+
+dialog { padding: 0; border: 0; border-radius: 16px; color: var(--ink); background: var(--pop); box-shadow: inset 0 0 0 1px var(--edge), 0 24px 60px -12px rgb(var(--shade) / .6); }
+dialog::backdrop { background: rgb(0 0 0 / .5); backdrop-filter: blur(6px); }
+dialog h2 { margin: 0; font-size: 16px; }
+#settings { width: min(768px, 96vw); max-width: none; height: min(85vh, 760px); }
+#settings[open] { display: flex; flex-direction: column; }
+.head { display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 10px 0 20px; border-bottom: 1px solid var(--divider); flex: none; }
+.head button { width: 36px; height: 36px; border-radius: 10px; color: var(--muted); }
+.head button:hover { background: var(--layer-2); color: var(--ink); }
+.foot { margin: 0; padding: 12px; text-align: center; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--divider); flex: none; }
+.panes { display: flex; flex: 1; min-height: 0; }
+.panes nav { width: 196px; flex: none; overflow-y: auto; padding: 12px 10px; border-right: 1px solid var(--divider); scrollbar-width: thin; scrollbar-color: var(--layer-3) transparent; }
+#search { width: 100%; margin-bottom: 8px; font-size: 13px; }
+nav h3, #page h3 { margin: 10px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+nav h3 { padding-left: 10px; }
+nav button { display: flex; justify-content: flex-start; gap: 10px; width: 100%; height: 34px; padding: 0 10px; margin-bottom: 2px; border-radius: 9px; font-size: 13.5px; color: var(--muted); }
+nav button:hover { background: var(--layer-1); color: var(--label); }
+nav button[aria-current] { background: var(--cap); box-shadow: var(--raised-edge); color: var(--ink); }
+nav button[aria-current] svg { color: var(--accent-text); }
+nav button small { margin-left: auto; font: 500 11px var(--mono); color: var(--accent-text); }
+#page { flex: 1; min-width: 0; overflow-y: auto; padding: 6px 24px 20px; scrollbar-width: thin; scrollbar-color: var(--layer-3) transparent; }
+.row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 20px; padding: 13px 0; border-bottom: 1px solid var(--divider); }
+.row:last-child { border-bottom: 0; }
+.row > div:first-child { flex: 1; min-width: 200px; }
+.row b { display: block; font-weight: 500; }
+.row p, .note { margin: 2px 0 0; max-width: 56ch; font-size: 12.5px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+.row output { min-width: 64px; text-align: right; font: 500 13px var(--mono); }
+.row input[type="range"] { width: 100%; }
+.row .link { font-size: 12.5px; color: var(--accent-text); }
+.row .link:hover { text-decoration: underline; }
+.row .field { width: 220px; font: 500 12.5px var(--mono); }
+.keys { display: flex; align-items: center; gap: 10px; }
+.keys .bind { padding: 4px; border-radius: 8px; }
+.keys .bind:hover { background: var(--layer-2); }
+.keys kbd { color: var(--label); }
+.switch { width: 30px; height: 20px; padding: 2px; border-radius: 7px; justify-content: flex-start; background: var(--well); box-shadow: var(--well-edge); transition: background-color var(--ease); flex: none; }
+.switch::before { content: ""; width: 14px; height: 16px; border-radius: 5px; background: linear-gradient(90deg, transparent 5px, rgb(0 0 0 / .38) 5px 6px, transparent 6px 8px, rgb(0 0 0 / .38) 8px 9px, transparent 9px) center / 14px 8px no-repeat, linear-gradient(#fff, color-mix(in oklab, white 86%, var(--bg))); box-shadow: 0 1px 2px rgb(0 0 0 / .4); transition: translate 220ms cubic-bezier(.34, 1.45, .64, 1); }
+.switch[aria-checked="true"] { background: var(--accent); box-shadow: inset 0 1px 2px rgb(0 0 0 / .18); }
+.switch[aria-checked="true"]::before { translate: 12px 0; }
+.choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.choice { position: relative; display: flex; }
+.choice > .pick { flex: 1; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; padding: 10px 10px 12px; border-radius: 12px; text-align: left; box-shadow: inset 0 0 0 1px var(--edge); }
+.choice > .pick:hover { background: var(--layer-1); }
+.choice > .pick[aria-checked="true"] { background: var(--raised-face); box-shadow: var(--raised-edge), inset 0 0 0 1px color-mix(in oklab, var(--accent) 45%, transparent); }
+.choice b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; }
+.choice small { font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+.chips { display: flex; align-self: stretch; margin-bottom: 8px; border-radius: 7px; overflow: hidden; box-shadow: 0 0 0 1px rgb(127 127 127 / .3); }
+.chips i { flex: 1; height: 22px; }
+.corner { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 2px; }
+.corner button { width: 26px; height: 26px; border-radius: 8px; color: var(--muted); opacity: 0; }
+.choice:hover .corner button, .corner button:focus-visible, .corner button[aria-pressed="true"] { opacity: 1; }
+.corner button:hover { background: var(--layer-3); color: var(--ink); }
+.corner button[aria-pressed="true"] { color: var(--drop); }
+.line { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
+.line .field { flex: 1; }
+.end { justify-content: flex-end; }
+.colour { position: relative; width: 30px; height: 30px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--edge), 0 0 0 1px var(--edge); }
+.colour:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.colour input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.warn { color: var(--drop); }
+#page textarea { width: 100%; min-height: 64px; height: auto; padding: 8px 10px; resize: vertical; font: 500 12px/1.5 var(--mono); word-break: break-all; }
+.danger { background: var(--danger); color: var(--danger-text); }
+.danger:hover:not(:disabled) { background: color-mix(in oklab, var(--danger) 90%, var(--ink)); }
+#ask { width: min(460px, 94vw); padding: 20px; }
+#ask p { margin: 10px 0 18px; color: var(--label); line-height: 1.5; }
+#ask .line { margin: 0; flex-wrap: wrap; }
+#ask label { display: flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13px; color: var(--label); }
+</style>
+</head>
+<body>
+<header>
+  <div class="project"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 10v4M8 6v12M12 3v18M16 8v8M20 11v2"/></svg><span id="name">Untitled</span></div>
+  <div class="tray tabs" role="tablist">
+    <button role="tab" data-tab="import">Import <kbd data-key="global.goToImport"></kbd></button>
+    <button role="tab" data-tab="sync">Sync <kbd data-key="global.goToSync"></kbd></button>
+    <button role="tab" data-tab="timeline">Timeline <kbd data-key="global.goToTimeline"></kbd></button>
+    <button role="tab" data-tab="export">Export <kbd data-key="global.goToExport"></kbd></button>
+  </div>
+  <div class="actions">
+    <button class="raised" id="theme-button" popovertarget="theme-menu" aria-haspopup="menu"><i></i><span>Default</span></button>
+    <button class="raised" id="open-settings" aria-label="Settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+  </div>
+</header>
+<div id="theme-menu" popover role="menu" aria-label="Favourite themes"></div>
+<dialog id="settings" aria-label="Settings">
+  <div class="head"><h2>Settings</h2><button id="close-settings" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="panes"><nav><input class="field" id="search" placeholder="Search settings" aria-label="Search settings" spellcheck="false"><div id="sections"></div></nav><div id="page"></div></div>
+  <p class="foot">Settings are saved automatically</p>
+</dialog>
+<dialog id="ask"></dialog>
+
+<main>
+  <section class="view center" id="import">
+    <div class="cards">
+      <div class="card"><i><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="17" r="3"/><circle cx="16" cy="17" r="3"/><path d="M9 17V4h10v13M9 8h10"/></svg></i>
+        <div><b id="audio-name">Drop the song's audio here</b><span class="hint" id="audio-info">MP3, WAV, M4A, OGG or FLAC</span></div><button class="raised" id="pick-audio">Browse</button></div>
+      <div class="card beats-card"><i><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 6v12M12 3v18M16 8v8M20 11v2"/></svg></i>
+        <div><b id="beats-name">Drop a .tbml file here</b><span class="hint" id="beats-info">Save TBML in Upgraded Lyrics makes one</span></div><button class="raised" id="clear-beats" hidden>Clear</button><button class="raised" id="pick-tbml">Browse</button></div>
+    </div>
+    <div class="or hint">or</div>
+    <form class="youtube"><input class="field" id="youtube" placeholder="Paste YouTube URL or video ID" aria-label="YouTube URL or video ID" spellcheck="false"><button class="raised lit" id="load-youtube">Load</button></form>
+    <span class="hint">YouTube links need Composer Bridge running. Without a .tbml file, tap the beats under Sync.</span>
+    <input type="file" id="audio-file" accept="audio/*" hidden><input type="file" id="tbml-file" accept=".tbml,.xml" hidden>
+  </section>
+
+  <section class="view center" id="sync" hidden>
+    <div class="bpm"><div><b id="tap-count">0</b><span class="hint">beats</span></div><div><b id="tap-bpm">–</b><span class="hint">BPM</span></div></div>
+    <button class="tap" id="tap"><span id="tap-label">Tap</span> <kbd data-key="sync.tap"></kbd></button>
+    <div class="tray"><button id="tap-drop" aria-pressed="false">These beats are a drop <kbd data-key="sync.toggleDrop"></kbd></button></div>
+    <span class="hint">Press <kbd data-key="global.playPause"></kbd> to play, then <kbd data-key="sync.tap"></kbd> on every beat. Tapping over old beats replaces them. Strength comes from the music.</span>
+  </section>
+
+  <section class="view" id="timeline" hidden>
+    <div class="toolbar">
+      <div class="tray">
+        <button id="follow" title="Keep the playhead in view">Follow <kbd data-key="timeline.toggleFollow"></kbd></button>
+        <button id="snap" title="Snap to other beats, hits in the music and the playhead. Hold Alt to turn off">Snap <kbd data-key="timeline.toggleSnap"></kbd></button>
+        <button id="rolling" title="Dragging the edge between two touching beats moves both">Rolling <kbd data-key="timeline.toggleRollingEdit"></kbd></button>
+        <button id="click" title="Hear a click on every beat">Click <kbd data-key="timeline.toggleClick"></kbd></button>
+      </div>
+      <div class="tray">
+        <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4"/></svg></button>
+        <button id="redo" title="Redo (Ctrl+Y)" aria-label="Redo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h4"/></svg></button>
+      </div>
+      <div class="tray push"><button id="zoom-out" aria-label="Zoom out">−</button><output id="zoom-text"></output><button id="zoom-in" aria-label="Zoom in">+</button></div>
+    </div>
+    <div class="grid">
+      <div class="gutter"><div style="height:101px">Music</div><div style="height:calc(var(--row) + 1px)">Beats</div><div style="height:36px">Drops</div></div>
+      <div class="scroll" id="scroll"><div class="inner" id="inner">
+        <canvas id="wave"></canvas>
+        <div class="lane" id="beats"></div><div class="lane" id="drops"></div>
+        <div id="snapline" hidden></div><div id="playhead"></div>
+      </div></div>
+    </div>
+    <div class="inspector" id="inspector" hidden>
+      <b id="sel-title"></b>
+      <label>Begin <input class="field" id="sel-begin" spellcheck="false"></label>
+      <label>End <input class="field" id="sel-end" spellcheck="false"></label>
+      <label>Strength <input type="range" id="sel-strength" min="0" max="1" step="0.01"><output id="sel-strength-text"></output></label>
+      <div class="tray"><button id="sel-drop">Drop <kbd data-key="timeline.toggleDrop"></kbd></button></div>
+      <button class="raised" id="sel-delete">Delete <kbd data-key="timeline.deleteSelection"></kbd></button>
+    </div>
+    <div class="inspector hint" id="timeline-hint">Double-click an empty spot to add a beat. Drag a beat to move it, its sides to change its length, its top to change its strength. Drag across the Drops row to mark a drop.</div>
+  </section>
+
+  <section class="view" id="export" hidden>
+    <div class="exporting"><input class="field" id="file-name" aria-label="File name" spellcheck="false"><span class="hint">.tbml</span>
+      <button class="raised lit" id="download">Download</button><button class="raised" id="copy">Copy</button><span class="hint">Then in Upgraded Lyrics: Edit song, Add TBML.</span></div>
+    <pre id="xml"></pre>
+  </section>
+  <div id="toast" role="status" hidden></div>
+</main>
+
+<footer>
+  <button id="play" aria-label="Play" title="Play or pause (Enter)"></button>
+  <div class="time"><b id="now">0:00.00</b><small><span id="length">0:00.00</span><span id="which"></span></small></div>
+  <canvas id="overview" aria-label="Song overview"></canvas>
+  <div class="pulse" id="pulse" title="How the dots pulse in Upgraded Lyrics"><i></i><i></i><i></i></div>
+  <div class="knob" id="rate" role="slider" tabindex="0" aria-label="Rate"></div>
+  <div class="knob volume" id="volume" role="slider" tabindex="0" aria-label="Volume"></div>
+</footer>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const JOINED = 1.5; // ms
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const median = (list) => list.toSorted((a, b) => a - b)[list.length >> 1];
+
+// ---- The same code as in upgraded-lyrics.js; tests/tbml.mjs checks that it stays the same ----
+const DROP_BOOST = Math.sqrt(1.5);
+let trackBeats = [];
+function lastStarted(items, ms) {
+  let lo = 0, hi = items.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (items[mid].start <= ms) lo = mid; else hi = mid - 1;
+  }
+  return lo;
+}
+function beatAt(ms) {
+  const beat = trackBeats[lastStarted(trackBeats, ms)];
+  if (ms < beat.start || ms >= beat.end) return 0;
+  return beat.strength * (beat.drop ? DROP_BOOST : 1) * (1 - (ms - beat.start) / (beat.end - beat.start));
+}
+function parseTtmlTime(value) {
+  if (!value) return null;
+
+  const v = String(value).trim();
+
+  // HH:MM:SS.mmm
+  const fullClock = /^(\d+):(\d{2}):(\d{2})(?:\.(\d+))?$/.exec(v);
+
+  if (fullClock) {
+    const hours = Number(fullClock[1]);
+    const minutes = Number(fullClock[2]);
+    const seconds = Number(fullClock[3]);
+    const fraction = fullClock[4] ? Number(`0.${fullClock[4]}`) : 0;
+
+    return Math.round(
+      (hours * 3600 + minutes * 60 + seconds + fraction) * 1000
+    );
+  }
+
+  // MM:SS.mmm (e.g. 0:13.166)
+  const shortClock = /^(\d+):(\d{2})(?:\.(\d+))?$/.exec(v);
+
+  if (shortClock) {
+    const minutes = Number(shortClock[1]);
+    const seconds = Number(shortClock[2]);
+    const fraction = shortClock[3] ? Number(`0.${shortClock[3]}`) : 0;
+
+    return Math.round((minutes * 60 + seconds + fraction) * 1000);
+  }
+
+  // Offset timestamps: 13.166s, 500ms, 2m, 1h
+  const offset = /^(\d+(?:\.\d+)?)(ms|s|m|h)$/.exec(v);
+
+  if (offset) {
+    const amount = Number(offset[1]);
+    const multiplier = {
+      ms: 1,
+      s: 1000,
+      m: 60000,
+      h: 3600000
+    }[offset[2]];
+
+    return Math.round(amount * multiplier);
+  }
+
+  return null;
+}
+function parseTbml(tbml) {
+  const xml = new DOMParser().parseFromString(tbml, "application/xml");
+  if (xml.querySelector("parsererror") || xml.documentElement.localName !== "tbml") throw new Error("Not a TBML file");
+  const beats = Array.from(xml.getElementsByTagNameNS("*", "beat"), (el, i) => {
+    const start = parseTtmlTime(el.getAttribute("begin"));
+    const end = parseTtmlTime(el.getAttribute("end"));
+    const strength = Number(el.getAttribute("strength")?.trim() || NaN);
+    const drop = el.getAttribute("drop") ?? "false";
+    if (start === null || end === null || end <= start) throw new Error(`Beat ${i + 1}: wrong begin or end`);
+    if (!(strength >= 0 && strength <= 1)) throw new Error(`Beat ${i + 1}: strength must be 0 to 1`);
+    if (drop !== "true" && drop !== "false") throw new Error(`Beat ${i + 1}: drop must be true or false`);
+    return { start, end, strength, drop: drop === "true" };
+  });
+  if (!beats.length) throw new Error("No beats in that file");
+  return beats.sort((a, b) => a.start - b.start);
+}
+function tbmlOf(beats, durationMs) {
+  const time = (ms) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(3).padStart(6, "0")}`;
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<tbml version="1.0">',
+    `  <body dur="${time(Math.round(durationMs))}">`,
+    ...beats.map((b) => `    <beat begin="${time(b.start)}" end="${time(b.end)}" strength="${b.strength}"${b.drop ? ' drop="true"' : ""}/>`),
+    "  </body>",
+    "</tbml>",
+    "",
+  ].join("\n");
+}
+// ---- End of shared code ----
+
+// ---- Themes and keys. Nothing here touches the page: tests/composer.mjs runs this part on its own ----
+// Composer's themes: id, name, scheme, description, colours in THEME_CODE_ORDER, colours that are not worked out.
+const THEME_CODE_ORDER = ["bg", "bg-dark", "bg-elevated", "text", "text-tertiary", "text-faint", "accent", "accent-warm", "link", "error", "error-text", "warning", "explicit", "wave", "snap", "onset", "positive", "negative"];
+const THEMES = [
+  ["default", "Default", "dark", "Indigo on charcoal. The house look.", "28292c,1a1a1c,3e3e41,ffffff,aaaaaa,696b77,818cf8,d4a5a5,5865f2,b45555,ffe5e5,f5a623,ff7a85,737476,ffd66b,4fd6c0,4fd6c0,f2777a", {"accent-dark":"#6470dc","accent-darker":"#505ac8","accent-text":"#a5b4fc"}],
+  ["studio", "Studio", "dark", "Mixing-desk gray with an orange accent.", "232323,191919,303030,ececec,a3a3a3,6b6b6b,ff9f1c,7cc6fe,ffb547,e5534b,ffe6e4,ffd23f,ff7a85,565656,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["vinyl", "Vinyl", "dark", "A black sleeve with a red label.", "111113,0a0a0b,1d1d21,f5f5f7,a1a1a8,5f5f66,fa2d48,ffb38a,ff6b81,ff5a5f,ffe5e7,ffcc4d,ff8fa0,3a3a40,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["volt", "Volt", "dark", "Black and acid lime. Loud on purpose.", "121310,0b0c09,1e2019,f2f5ea,a9ae9c,62665a,c6f432,ff9bd2,d9ff6b,ff6b5a,ffe7e3,ffd23f,ff9bd2,3a3d32,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["sunset", "Sunset", "dark", "Violet dusk, coral and gold.", "1f1722,171119,2c2131,fbeee8,c7aeb6,7d6672,ff7a59,ffc861,ff9d7e,ff5c6c,ffe4e7,ffc861,f68fd0,4a3550,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["sakura", "Sakura", "light", "Blossom pink on white, written in plum.", "fbf3f5,f3e4e9,ffffff,2a1f24,6b5660,b09aa4,d6457a,6b5ccc,b8325f,c2453f,7a1f1c,b9791a,c23a6a,e6c9d3,f5a623,2a9d8f,2a9d8f,c2453f", {"accent-text":"#963055"}],
+  ["daylight", "Daylight", "light", "High contrast for light mode. Black on white.", "ffffff,f0f0f0,ffffff,000000,2e2e2e,5c5c5c,3a2fd6,a1380f,2a1fc0,b00020,5c0010,8a5a00,a0104a,b8b8b8,f5a623,2a9d8f,2a9d8f,c2453f", {"accent-text":"#292196"}],
+  ["high-contrast", "High contrast", "dark", "Brighter text and harder borders.", "000000,000000,161616,ffffff,e6e6e6,b8b8b8,818cf8,ffc0c0,9aa6ff,ff8080,ffffff,ffc24d,ff9aa3,9a9a9a,ffd66b,4fd6c0,4fd6c0,f2777a", {"accent-dark":"#6470dc","accent-darker":"#505ac8","accent-text":"#a5b4fc"}],
+  ["harbor", "Harbor", "dark", "Navy with a steel-blue accent.", "0f1b2d,0a131f,16273d,eaf1fb,9fb3cc,5d7790,5aa9e6,e0a86a,6fb6ef,d96a6a,ffe5e5,e6a84d,ff8a93,3f5a78,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["moss", "Moss", "dark", "Forest green and warm sap.", "1a2620,121c17,243530,e9f1ec,9bb3a6,5f7a6e,6fc28a,d4b483,7fcf9a,cf6f6f,ffe9e9,d9a84d,ff8e8e,3e5a4c,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["rosewater", "Rosewater", "dark", "Dark plum with dusty rose.", "2a1f26,1d151b,392a33,f6ecf1,c2a8b6,856b78,e08aa6,e0b27a,e69bb4,d96a6a,ffe5e5,e0a84d,ff8a93,5e4452,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["graphite", "Graphite", "dark", "Pure monochrome. No hue.", "1e1e1e,141414,2b2b2b,f0f0f0,a8a8a8,6a6a6a,cfcfcf,9a9a9a,bcbcbc,c98a8a,ffeaea,cbb27a,d99a9a,555555,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["ember", "Ember", "dark", "Warm coals with an amber glow.", "221a14,1a130e,30241a,f5ece2,c2ad97,7a6a59,e8a14d,e0b27a,f0b860,d96a6a,ffe5e5,e6c14d,ff8a93,5a4a38,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["tide", "Tide", "dark", "Deep water and teal.", "0f1f22,0a171a,163034,e6f1f0,9fc0bd,5d7d7a,45c4c0,e0a86a,5fd0cc,d96a6a,ffe5e5,e6a84d,ff8a93,2f5450,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["light", "Light", "light", "Seek help", "f7f7f8,ececef,ffffff,1b1c1f,5b5d63,9a9ca5,818cf8,b06a6a,4750d8,c2453f,7a1f1c,b9791a,d65560,c4c5ca,f5a623,2a9d8f,2a9d8f,c2453f", {"accent-dark":"#a5b4fc","accent-darker":"#818cf8","accent-text":"#5b63e0"}],
+  ["github-dark", "GitHub Dark", "dark", "The one you stare at all day.", "0d1117,010409,161b22,e6edf3,9198a1,6e7681,4493f8,f78166,58a6ff,f85149,ffe7e5,d29922,db61a2,30363d,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["ayu-mirage", "Ayu Mirage", "dark", "Ayu's dusky middle ground, in marigold.", "1f2430,1a1f29,262b38,cccac2,9a9a92,707a8c,ffcc66,f29e74,73d0ff,f28779,ffe9e5,ffd173,dfbfff,3a4252,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["monokai-pro", "Monokai Pro", "dark", "Charcoal with candy-colored highlights.", "2d2a2e,221f22,403e41,fcfcfa,c1c0c0,727072,ffd866,fc9867,78dce8,ff6188,ffe6ec,fc9867,ab9df2,5b595c,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["poimandres", "Poimandres", "dark", "Seafoam and blush on muted slate.", "1b1e28,171922,252b37,e4f0fb,a6accd,767c9d,5de4c7,fcc5e9,89ddff,d0679d,ffe6f1,fffac2,fae4fc,303340,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["vesper", "Vesper", "dark", "Peach and mint on pitch black. Not much else.", "101010,0a0a0a,1c1c1c,ffffff,a0a0a0,5a5a5a,ffc799,99ffe4,ffc799,ff8080,ffe6e6,ffc799,ff8080,343434,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["oxocarbon", "Oxocarbon", "dark", "IBM Carbon grays, lilac and pink.", "161616,0b0b0b,262626,f2f4f8,c6c9ce,6f6f6f,be95ff,ff7eb6,33b1ff,ee5396,ffe6f0,ffe97b,ff7eb6,393939,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["flexoki-dark", "Flexoki Dark", "dark", "Steph Ango's ink and paper, after dark.", "100f0f,0a0909,1c1b1a,cecdc3,878580,575653,3aa99f,da702c,4385be,d14d41,ffe6e3,d0a215,ce5d97,343331,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["cobalt2", "Cobalt2", "dark", "Wes Bos's blue, with taxi yellow.", "193549,122738,1f4662,ffffff,aec2d6,6c8aa3,ffc600,ff9d00,9effff,ff628c,ffe6ed,ffc600,fb94ff,2b5172,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["synthwave", "Synthwave '84", "dark", "Hot pink and laser cyan, straight from 1984.", "262335,1e1a2d,34294f,ffffff,bbbbcc,848bbd,ff7edb,fede5d,36f9f6,fe4450,ffe5e7,f97e72,ff7edb,495495,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["horizon", "Horizon", "dark", "Rose and apricot at dusk.", "1c1e26,16161c,232530,fdf0ed,bbbbbb,6c6f93,e95678,fab795,25b0bc,f43e5c,ffe5ea,fab795,b877db,2e303e,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["catppuccin-latte", "Catppuccin Latte", "light", "Catppuccin with milk.", "f2f4f7,e6e9ef,ffffff,4c4f69,6c6f85,9ca0b0,8839ef,fe640b,1e66f5,d20f39,6e0820,df8e1d,ea76cb,bcc0cc,f5a623,2a9d8f,2a9d8f,c2453f", {"accent-text":"#5f28a7"}],
+  ["flexoki-light", "Flexoki Light", "light", "Flexoki on the paper it was made for.", "fffcf0,f2f0e5,ffffff,100f0f,6f6e69,b7b5ac,24837b,bc5215,205ea6,af3029,5e1915,ad8301,a02f6f,dad8ce,f5a623,2a9d8f,2a9d8f,c2453f", {"accent-text":"#195c56"}],
+  ["dracula", "Dracula", "dark", "The vampire palette.", "282a36,21222c,343746,f8f8f2,bcc0d4,6272a4,bd93f9,ffb86c,8be9fd,ff5555,ffe5e5,f1fa8c,ff79c6,44475a,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["nord", "Nord", "dark", "Cold, quiet arctic blues.", "2e3440,272c36,3b4252,eceff4,d8dee9,7b88a1,88c0d0,d08770,81a1c1,bf616a,ffe5e5,ebcb8b,b48ead,4c566a,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["solarized-dark", "Solarized Dark", "dark", "Ethan Schoonover's classic.", "002b36,00212b,073642,fdf6e3,93a1a1,586e75,268bd2,cb4b16,2aa198,dc322f,fdf6e3,b58900,d33682,33555f,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["solarized-light", "Solarized Light", "light", "Solarized on cream paper.", "fdf6e3,eee8d5,ffffff,073642,586e75,93a1a1,268bd2,cb4b16,2aa198,dc322f,7a1f1c,b58900,d33682,cfcbb8,f5a623,2a9d8f,2a9d8f,c2453f"],
+  ["gruvbox", "Gruvbox", "dark", "Retro earth tones.", "282828,1d2021,3c3836,ebdbb2,bdae93,928374,fabd2f,fe8019,83a598,fb4934,fff0ea,d79921,d3869b,504945,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["tokyo-night", "Tokyo Night", "dark", "City lights over deep indigo.", "1a1b26,16161e,24283b,c0caf5,9aa5ce,565f89,7aa2f7,ff9e64,2ac3de,f7768e,ffe5ea,e0af68,bb9af7,3b4261,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["catppuccin", "Catppuccin Mocha", "dark", "Soft pastels on a mocha base.", "1e1e2e,181825,313244,cdd6f4,a6adc8,7f849c,cba6f7,fab387,89dceb,f38ba8,ffe5ec,f9e2af,f5c2e7,45475a,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["rose-pine", "Rosé Pine", "dark", "All natural pine, faux fur and a bit of soho.", "191724,13111e,26233a,e0def4,908caa,6e6a86,c4a7e7,ebbcba,9ccfd8,eb6f92,ffe5ec,f6c177,ebbcba,403d52,ffd66b,4fd6c0,4fd6c0,f2777a"],
+  ["one-dark", "One Dark", "dark", "The palette from Atom.", "282c34,21252b,2c313a,abb2bf,828997,5c6370,61afef,e5c07b,56b6c2,e06c75,ffe5e5,d19a66,c678dd,4b5263,ffd66b,4fd6c0,4fd6c0,f2777a"],
+].map(([id, name, scheme, about, colours, more]) => ({ id, name, scheme, about, tokens: { ...readColours(colours), ...more } }));
+const BUILT_IN = 15; // the first ones are Composer's own, the rest are classics
+// The colours this editor uses: Composer's token, CSS variable, name, group. The others are only kept for theme codes.
+const COLOURS = [
+  ["bg", "--bg", "Background", "Backgrounds"], ["bg-dark", "--bg-dark", "Deep background", "Backgrounds"], ["bg-elevated", "--bg-elevated", "Surface", "Backgrounds"],
+  ["text", "--ink", "Text", "Text"], ["text-tertiary", "--ruler", "Ruler text", "Text"],
+  ["accent", "--accent", "Accent", "Accent"], ["accent-dark", "--accent-dark", "Main buttons", "Accent"], ["accent-text", "--accent-text", "Accent text", "Accent"],
+  ["warning", "--drop", "Drops", "Beats"], ["wave", "--wave", "Waveform", "Beats"], ["wave-progress", "--played", "Waveform played", "Beats"], ["snap", "--snap", "Snap line", "Beats"], ["onset", "--onset", "Snap line on a hit", "Beats"],
+  ["error", "--danger", "Delete buttons", "Status"], ["error-text", "--danger-text", "Text on delete buttons", "Status"], ["explicit", "--error", "Error messages", "Status"],
+];
+const QUICK_COLOURS = ["bg", "bg-elevated", "text", "accent", "accent-text", "warning"];
+function isHex(text) { return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(text); }
+function readColours(list) {
+  const hexes = list.split(",");
+  return Object.fromEntries(THEME_CODE_ORDER.map((key, i) => [key, `#${(hexes[i] || "").replace("#", "")}`]).filter(([, hex]) => isHex(hex)));
+}
+function rgbOf(hex) {
+  const long = hex.length === 4 ? hex.replace(/[^#]/g, "$&$&") : hex;
+  return [1, 3, 5].map((i) => parseInt(long.slice(i, i + 2), 16));
+}
+const lighter = (hex, by) => `#${rgbOf(hex).map((v) => Math.round(by >= 0 ? v + (255 - v) * by : v * (1 + by)).toString(16).padStart(2, "0")).join("")}`;
+function contrast(a, b) {
+  const [dark, light] = [a, b].map((hex) => {
+    const [r, g, bl] = rgbOf(hex).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  }).sort((x, y) => x - y);
+  return (light + 0.05) / (dark + 0.05);
+}
+// Every colour of a theme: what it doesn't set follows from its accent, as in Composer.
+function resolveTheme(theme) {
+  const all = { ...THEMES[0].tokens, "accent-dark": "", "accent-text": "", ...theme.tokens };
+  all["accent-dark"] ||= lighter(all.accent, -0.08);
+  all["accent-text"] ||= lighter(all.accent, 0.14);
+  all["wave-progress"] ||= all.accent;
+  all["on-accent"] = contrast("#ffffff", all["accent-dark"]) >= contrast("#15161a", all["accent-dark"]) ? "#ffffff" : "#15161a";
+  return all;
+}
+const themeCode = (theme) => `ctm1:${theme.scheme}:${encodeURIComponent(theme.name)}:${THEME_CODE_ORDER.map((key) => (theme.tokens[key] || "").replace("#", "")).join(",")}`;
+function readThemeCode(code) {
+  const [, scheme, name, colours] = /^ctm1:(dark|light):([^:]*):(.+)$/.exec(code.trim()) || [];
+  if (!scheme) throw new Error("That isn't a theme code. It should start with ctm1:");
+  const tokens = readColours(colours);
+  if (!tokens.bg || !tokens.text || !tokens.accent) throw new Error("That theme code is incomplete");
+  let title;
+  try { title = decodeURIComponent(name); } catch (_) { throw new Error("That theme code is damaged"); }
+  return { name: title || "Imported theme", scheme, tokens };
+}
+
+// Keys are written as in Composer's shortcut codes: mod+shift+alt+key, with the key URL-encoded (%20 is Space).
+// Id (Composer's, where it has the action), where it works, name, keys, works while typing.
+const KEYS = [
+  ["global.playPause", "global", "Play / Pause", "Enter"],
+  ["global.playPauseWhileTyping", "global", "Play / Pause (works while typing)", "mod+Enter", true],
+  ["global.seekBackward", "global", "Seek back", "shift+%3C"],
+  ["global.seekForward", "global", "Seek forward", "shift+%3E"],
+  ["global.seekBackwardFine", "global", "Fine seek back", "shift+alt+%3C"],
+  ["global.seekForwardFine", "global", "Fine seek forward", "shift+alt+%3E"],
+  ["global.togglePlaybackSpeed", "global", "Switch between 1× and your last other speed", "shift+r"],
+  ["global.settings", "global", "Open settings", "%2C"],
+  ["global.goToImport", "global", "Go to Import", "mod+1", true],
+  ["global.goToSync", "global", "Go to Sync", "mod+2", true],
+  ["global.goToTimeline", "global", "Go to Timeline", "mod+3", true],
+  ["global.goToExport", "global", "Go to Export", "mod+4", true],
+  ["global.undo", "global", "Undo", "mod+z"],
+  ["global.redo", "global", "Redo", "mod+shift+z"],
+  ["global.redoAlternate", "global", "Redo (alternate)", "mod+y"],
+  ["sync.tap", "sync", "Tap a beat", "%20"],
+  ["sync.toggleDrop", "sync", "Mark the beats you tap as a drop", "d"],
+  ["timeline.playPause", "timeline", "Play / Pause (everywhere but Sync)", "%20"],
+  ["timeline.toggleFollow", "timeline", "Toggle follow", "f"],
+  ["timeline.toggleSnap", "timeline", "Toggle snap", "t"],
+  ["timeline.toggleRollingEdit", "timeline", "Toggle rolling edit", "r"],
+  ["timeline.toggleClick", "timeline", "Toggle the click on every beat", "c"],
+  ["timeline.toggleDrop", "timeline", "Put selected beats in a drop, or take them out", "d"],
+  ["timeline.selectWordAtPlayhead", "timeline", "Select the beat under the playhead", "a"],
+  ["timeline.selectAll", "timeline", "Select all beats", "mod+a"],
+  ["timeline.clearSelection", "timeline", "Clear the selection", "Escape"],
+  ["timeline.setWordBegin", "timeline", "Start the selected beat at the playhead", "%5B"],
+  ["timeline.setWordEnd", "timeline", "End the selected beat at the playhead", "%5D"],
+  ["timeline.nudgeLeft", "timeline", "Nudge selected beats left", "ArrowLeft"],
+  ["timeline.nudgeRight", "timeline", "Nudge selected beats right", "ArrowRight"],
+  ["timeline.nudgeLeftFar", "timeline", "Nudge left, 5 times as far", "shift+ArrowLeft"],
+  ["timeline.nudgeRightFar", "timeline", "Nudge right, 5 times as far", "shift+ArrowRight"],
+  ["timeline.deleteSelection", "timeline", "Delete selected beats", "Delete"],
+  ["timeline.deleteSelectionAlternate", "timeline", "Delete selected beats (alternate)", "Backspace"],
+];
+const SPACE_PLAYS = { "global.playPause": "%20", "sync.tap": "Enter", "timeline.playPause": "Enter" };
+const ARROWS_SEEK = { "global.seekBackward": "ArrowLeft", "global.seekForward": "ArrowRight", "global.seekBackwardFine": "alt+ArrowLeft", "global.seekForwardFine": "alt+ArrowRight", "timeline.nudgeLeft": "-", "timeline.nudgeRight": "%3D" };
+const LAYOUTS = {
+  composer: { name: "Composer", about: "Composer's own keys.", keys: {} },
+  editor: { name: "Editor", about: "Space plays, Enter taps.", keys: SPACE_PLAYS },
+  remastered: { name: "Remastered", about: "Space plays, arrows seek.", keys: { ...SPACE_PLAYS, ...ARROWS_SEEK } },
+  amll: { name: "AMLL Tool", about: "Keys from AMLL Tool.", keys: { ...SPACE_PLAYS, ...ARROWS_SEEK, "sync.tap": "g", "timeline.setWordBegin": "f", "timeline.setWordEnd": "h", "timeline.toggleFollow": "shift+f" } },
+  osu: { name: "osu!", about: "Tap Z, like the game.", keys: { ...SPACE_PLAYS, "sync.tap": "z", "global.seekBackward": "shift+ArrowLeft", "global.seekForward": "shift+ArrowRight", "global.seekBackwardFine": "ArrowLeft", "global.seekForwardFine": "ArrowRight", "timeline.nudgeLeft": "j", "timeline.nudgeRight": "k", "timeline.nudgeLeftFar": "shift+j", "timeline.nudgeRightFar": "shift+k" } },
+};
+const keysOf = (id, layout, own) => own[id] ?? LAYOUTS[layout].keys[id] ?? KEYS.find(([known]) => known === id)[3];
+// A symbol needs Shift on some keyboards and not on others, so for symbols Shift doesn't count.
+const isSymbol = (key) => key.length === 1 && !/[\p{L}\p{N} ]/u.test(key);
+function readKeys(code) {
+  if (code === "none") return null;
+  const parts = code.split("+"), key = decodeURIComponent(parts.pop());
+  if (!key || parts.some((part) => !["mod", "meta", "ctrl", "shift", "alt"].includes(part))) throw new Error("bad keys");
+  return { key, mod: parts.some((part) => ["mod", "meta", "ctrl"].includes(part)), shift: parts.includes("shift"), alt: parts.includes("alt") };
+}
+const sameKeys = (a, b) => Boolean(a && b) && a.key === b.key && a.mod === b.mod && a.alt === b.alt && (isSymbol(a.key) || a.shift === b.shift);
+// The keys of a keydown event, or null for a lone Ctrl, Shift or Alt. AltGr types symbols and is no shortcut key.
+function pressedKeys(event) {
+  if (["Shift", "Alt", "Control", "Meta", "AltGraph", "CapsLock", "Dead", "Unidentified", "Process"].includes(event.key)) return null;
+  const graph = event.getModifierState("AltGraph"), alt = event.altKey && !graph;
+  const key = alt && /^(Key|Digit).$/.test(event.code) ? event.code.at(-1).toLowerCase() : event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  return { key, mod: (event.ctrlKey || event.metaKey) && !graph, shift: event.shiftKey, alt };
+}
+const writeKeys = (keys) => [keys.mod && "mod", keys.shift && "shift", keys.alt && "alt", encodeURIComponent(keys.key)].filter(Boolean).join("+");
+// The other actions that the same keys would also start.
+function clashes(id, code, layout, own) {
+  const keys = readKeys(code), where = KEYS.find(([known]) => known === id)[1];
+  return KEYS.filter(([other, place]) => other !== id && (place === where || place === "global" || where === "global") && sameKeys(keys, readKeys(keysOf(other, layout, own)))).map(([other]) => other);
+}
+const keysCode = (layout, own) => `csk1:${layout}:9:${Object.entries(own).map(([id, code]) => `${id}=${code}`).join(";")}`;
+// Also reads Composer's own codes, without the actions this editor doesn't have.
+function readKeysCode(code) {
+  const [, layout, version, list] = /^csk1:(\w+):(\d+):(.*)$/.exec(code.trim()) || [];
+  if (!layout) throw new Error("That isn't a shortcuts code. It should start with csk1:");
+  if (!Object.hasOwn(LAYOUTS, layout)) throw new Error("That code uses a preset this editor doesn't have");
+  if (version > 9) throw new Error("That code comes from a newer Composer");
+  const own = ownKeys(Object.fromEntries(list.split(";").filter(Boolean).map((entry) => [entry.slice(0, entry.indexOf("=")), entry.slice(entry.indexOf("=") + 1)])), true);
+  const given = Object.keys(own);
+  for (const id of given) for (const other of clashes(id, own[id], layout, own)) if (!given.includes(other)) own[other] = "none";
+  return { layout, own };
+}
+function ownKeys(list, strict = false) {
+  const own = {};
+  for (const [id, code] of Object.entries(list || {})) {
+    if (!KEYS.some(([known]) => known === id)) continue;
+    try { readKeys(code); own[id] = code; } catch (_) { if (strict) throw new Error("That shortcuts code is damaged"); }
+  }
+  return own;
+}
+// ---- End of themes and keys ----
+
+// ---- Settings ----
+const asMs = (v) => `${v} ms`, asPx = (v) => `${v}px`, asRate = (v) => `${v.toFixed(2)}×`;
+const DISTANCE = { min: 4, max: 24, step: 1, text: asPx, value: 8 };
+const isBridge = (text) => { try { const url = new URL(text); return /^https?:$/.test(url.protocol) && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname); } catch (_) { return false; } };
+const SECTIONS = [["changed", "Changed"], ["general", "General", "App"], ["theme", "Theme"], ["shortcuts", "Shortcuts"], ["confirm", "Confirmations"],
+  ["playback", "Playback", "Editing"], ["sync", "Sync & Timing"], ["timeline", "Timeline"], ["snap", "Snap"], ["advanced", "Advanced", "System"]];
+// Names, texts and order follow Composer. The starting values keep the editor as it was before it had settings.
+const SETTINGS = {
+  showHints: { section: "general", label: "Show shortcut hints", about: "Display keyboard shortcut badges on the buttons.", value: true, words: "badges keys hotkeys" },
+  confirmReplace: { section: "confirm", label: "Confirm replacing beats on import", about: "Show a warning when adding a .tbml file to a song that already has beats.", value: true },
+  confirmClear: { section: "confirm", label: "Confirm clearing beats", about: "Show a warning before the Clear button removes every beat.", value: true },
+  confirmReset: { section: "confirm", label: "Confirm resetting all settings", about: "Show a warning before restoring all settings to their defaults.", value: true },
+  confirmKeys: { section: "confirm", label: "Confirm resetting all shortcuts", about: "Show a warning before clearing the keys you changed.", value: true },
+  defaultRate: { section: "playback", label: "Default playback rate", about: "Starting playback speed while Remember playback speed is off.", value: 1, min: 0.25, max: 1.5, step: 0.05, text: asRate, words: "speed tempo" },
+  rememberRate: { section: "playback", label: "Remember playback speed", about: "Keep your playback speed between sessions.", value: true, words: "rate tempo" },
+  preservePitch: { section: "playback", label: "Preserve pitch", about: "Keep pitch steady when the playback speed changes.", value: true, words: "rate" },
+  rememberVolume: { section: "playback", label: "Remember volume", about: "Keep your volume level between sessions.", value: true },
+  showDots: { section: "playback", label: "Show beat dots", about: "Show the pulsing dots in the player bar.", value: true, words: "level meters pulse" },
+  seekStep: { section: "playback", group: "Seeking", label: "Seek step", about: "How far the seek back and seek forward shortcuts move the playhead.", value: 5000, min: 100, max: 10000, step: 100, text: (v) => `${(v / 1000).toFixed(1)}s`, words: "skip rewind jump" },
+  fineSeekStep: { section: "playback", group: "Seeking", label: "Fine seek step", about: "How far the fine seek shortcuts move the playhead.", value: 50, min: 10, max: 500, step: 10, text: asMs, words: "skip rewind jump" },
+  scrub: { section: "playback", group: "Seeking", label: "Audio scrub preview", about: "Play a short audio snippet while dragging the playhead.", value: false, words: "sound" },
+  nudge: { section: "sync", label: "Nudge amount", about: "How far the nudge shortcuts move the selected beats.", value: 10, min: 5, max: 200, step: 5, text: asMs },
+  newBeat: { section: "sync", label: "Default beat length", about: "Length of a beat you add with a double-click. Auto uses the usual length in this song.", value: 0, min: 0, max: 1000, step: 50, text: (v) => (v ? asMs(v) : "Auto"), words: "duration" },
+  minBeat: { section: "sync", label: "Min beat length", about: "Shortest length you can drag a beat to.", value: 30, min: 10, max: 200, step: 10, text: asMs, words: "duration" },
+  countIn: { section: "sync", label: "Count-in", about: "Count down before Sync plays from the start of the song, so you are ready for the first beat.", value: 0, min: 0, max: 10, step: 1, text: (v) => (v ? `${v}s` : "Off"), words: "countdown" },
+  zoom: { section: "timeline", group: "View", label: "Default zoom", about: "Zoom when opening the editor, in pixels per second.", value: 90, min: 5, max: 1200, step: 5, text: (v) => `${v} px/s`, current: () => Math.round(zoom) },
+  beatHeight: { section: "timeline", group: "View", label: "Beats row height", about: "Height of the Beats row. Taller makes strength easier to set by dragging.", value: 200, min: 100, max: 400, step: 10, text: asPx, words: "size" },
+  follow: { section: "timeline", group: "Playhead", label: "Follow playhead", about: "Auto-scroll the timeline to keep the playhead visible.", value: true },
+  comeBack: { section: "timeline", group: "Playhead", label: "Return to cue", about: "Pausing puts the playhead back where you started playing.", value: false, words: "replay stop" },
+  rolling: { section: "timeline", group: "Editing", label: "Rolling edit", about: "Dragging the edge between two touching beats moves both beats together.", value: true },
+  snap: { section: "snap", label: "Snap (magnet)", about: "Beats snap to nearby points when you move or resize them. Hold Alt to bypass.", value: true },
+  snapBeats: { section: "snap", group: "Snap to", label: "Snap to beats", about: "Include the edges of other beats as snap targets.", value: true },
+  snapHits: { section: "snap", group: "Snap to", label: "Snap to hits", about: "Include hits found in the music as snap targets.", value: true, words: "onset" },
+  snapPlayhead: { section: "snap", group: "Snap to", label: "Snap to playhead", about: "Include the playhead as a snap target.", value: true },
+  snapSeek: { section: "snap", group: "Snap to", label: "Snap playhead to points", about: "Clicking or dragging the playhead on the waveform snaps it to nearby beats and hits. Hold Alt to bypass.", value: false },
+  beatDistance: { section: "snap", group: "Snap distance", label: "Beats snap distance", about: "How close, in pixels, a moving edge must come to another beat to lock on.", words: "threshold", ...DISTANCE },
+  hitDistance: { section: "snap", group: "Snap distance", label: "Hits snap distance", about: "How close, in pixels, a moving edge must come to a hit to lock on.", words: "threshold onset", ...DISTANCE },
+  playheadDistance: { section: "snap", group: "Snap distance", label: "Playhead snap distance", about: "How close, in pixels, a moving edge must come to the playhead to lock on.", words: "threshold", ...DISTANCE },
+  bridge: { section: "advanced", label: "Composer Bridge address", about: "The app on this computer that fetches YouTube audio.", value: "http://localhost:7777", valid: isBridge, words: "youtube url" },
+};
+const fits = (item, v) => typeof v === typeof item.value && (item.max === undefined || (v >= item.min && v <= item.max)) && (!item.valid || item.valid(v));
+const settings = {}, looks = { theme: "default", mine: [], stars: ["default"], layout: "composer", keys: {}, rate: null, slowRate: 0.75, volume: null };
+try { // whatever is missing or damaged falls back to its default
+  const kept = JSON.parse(localStorage.getItem("tbml-composer-settings")) || {};
+  for (const id of Object.keys(SETTINGS)) if (fits(SETTINGS[id], kept.settings?.[id])) settings[id] = kept.settings[id];
+  const isTheme = (t) => typeof t?.id === "string" && typeof t.name === "string" && ["dark", "light"].includes(t.scheme) && t.tokens && Object.values(t.tokens).every(isHex);
+  if (Array.isArray(kept.mine)) looks.mine = kept.mine.filter(isTheme);
+  if (Array.isArray(kept.stars)) looks.stars = kept.stars.filter((id) => findTheme(id));
+  if (findTheme(kept.theme)) looks.theme = kept.theme;
+  if (Object.hasOwn(LAYOUTS, kept.layout)) looks.layout = kept.layout;
+  looks.keys = ownKeys(kept.keys);
+  for (const id of ["rate", "slowRate"]) if (kept[id] >= 0.25 && kept[id] <= 1.5) looks[id] = kept[id];
+  if (kept.volume >= 0 && kept.volume <= 1) looks.volume = kept.volume;
+} catch (_) { /* nothing saved yet */ }
+for (const id of Object.keys(SETTINGS)) settings[id] ??= SETTINGS[id].value;
+function findTheme(id) { return [...THEMES, ...looks.mine].find((theme) => theme.id === id); }
+const changedSettings = () => Object.keys(SETTINGS).filter((id) => settings[id] !== SETTINGS[id].value);
+function saveSettings() {
+  try { localStorage.setItem("tbml-composer-settings", JSON.stringify({ ...looks, settings: Object.fromEntries(changedSettings().map((id) => [id, settings[id]])) })); }
+  catch (_) { toast("The browser's storage is full: settings were not saved", true); }
+}
+
+// ---- State ----
+const audio = new Audio();
+let name = "Untitled", lengthMs = 0, zoom = settings.zoom, tab = "import"; // zoom: pixels per second
+let music = null; // the audio as data, and { peaks, levels, onsets } from it: one value per 5 ms
+const STEP = 5;
+const undoStack = [], redoStack = [];
+const saved = () => JSON.stringify(trackBeats.map(({ start, end, strength, drop }) => ({ start, end, strength, drop })));
+let last = saved();
+const nowMs = () => audio.currentTime * 1000;
+const songLength = () => Math.max(lengthMs, (trackBeats.at(-1)?.end || 0) + (lengthMs ? 0 : 2000), 1000);
+const selected = () => trackBeats.filter((b) => b.sel);
+const showTime = (ms) => `${Math.floor(ms / 60000)}:${(Math.floor((ms % 60000) / 10) / 100).toFixed(2).padStart(5, "0")}`;
+const fileTime = (ms) => /begin="([^"]+)"/.exec(tbmlOf([{ start: ms, end: ms, strength: 0 }], 0))[1];
+
+function toast(text, bad = false) {
+  $("toast").textContent = text;
+  $("toast").className = bad ? "bad" : "";
+  $("toast").hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => ($("toast").hidden = true), bad ? 7000 : 3000);
+}
+
+// Every finished change goes through here: one undo step, and saved in the browser.
+function commit() {
+  const next = saved();
+  if (next !== last) {
+    undoStack.push(last);
+    if (undoStack.length > 300) undoStack.shift();
+    redoStack.length = 0;
+    last = next;
+  }
+  store();
+  render();
+}
+function store() {
+  try { localStorage.setItem("tbml-composer", JSON.stringify({ name, lengthMs, beats: JSON.parse(last) })); }
+  catch (_) { toast("The browser's storage is full: download your work", true); }
+}
+function timeTravel(from, to) {
+  if (!from.length) return;
+  to.push(last);
+  last = from.pop();
+  trackBeats = JSON.parse(last);
+  lastTap = null;
+  store();
+  render();
+}
+
+// ---- Loading ----
+async function loadAudio(blob, title) {
+  const context = new AudioContext();
+  let data;
+  try { data = await context.decodeAudioData(await blob.arrayBuffer()); }
+  catch (_) { toast("This browser can't read that audio file", true); return false; }
+  finally { context.close(); }
+  stopCount();
+  music = { data, ...analyse(data) };
+  lengthMs = Math.round(data.duration * 1000);
+  URL.revokeObjectURL(audio.src);
+  audio.src = URL.createObjectURL(blob);
+  setRate(rate.value);
+  name = title;
+  lastTap = null;
+  store();
+  render();
+  return true;
+}
+
+// Peaks for the waveform, loudness for the strength of tapped beats, and the hits that beats snap to.
+function analyse(data) {
+  const size = data.sampleRate * STEP / 1000, count = Math.ceil(data.length / size);
+  const peaks = new Float32Array(count), db = new Float32Array(count);
+  const channels = Array.from({ length: data.numberOfChannels }, (_, c) => data.getChannelData(c));
+  for (let i = 0; i < count; i++) {
+    let peak = 0, sum = 0;
+    const from = Math.floor(i * size), to = Math.min(data.length, Math.floor((i + 1) * size));
+    for (const samples of channels) for (let s = from; s < to; s++) {
+      const v = Math.abs(samples[s]);
+      if (v > peak) peak = v;
+      sum += v * v;
+    }
+    peaks[i] = peak;
+    db[i] = 10 * Math.log10(sum / Math.max(1, (to - from) * channels.length) + 1e-6);
+  }
+  const smooth = db.map((_, i) => { let sum = 0, n = 0; for (let j = Math.max(0, i - 4); j <= Math.min(count - 1, i + 4); j++) { sum += db[j]; n++; } return sum / n; });
+  const sorted = smooth.toSorted(), ceil = sorted[count - 1];
+  const floor = Math.min(sorted[Math.floor(count * 0.1)], ceil - 20); // a song that is loud throughout has strong beats, not weak ones
+  const levels = smooth.map((v) => clamp((v - floor) / (ceil - floor), 0, 1));
+  const rise = db.map((v, i) => (i < 4 ? 0 : Math.max(0, v - db[i - 4])));
+  const mean = rise.reduce((a, b) => a + b, 0) / count;
+  const spread = Math.sqrt(rise.reduce((a, b) => a + (b - mean) ** 2, 0) / count);
+  const onsets = [];
+  rise.forEach((v, i) => {
+    if (v < mean + 1.5 * spread || v < 3) return;
+    for (let j = Math.max(0, i - 10); j <= Math.min(count - 1, i + 10); j++) if (rise[j] > v || (rise[j] === v && j < i)) return;
+    onsets.push((i - 2) * STEP);
+  });
+  const loudest = peaks.reduce((a, b) => Math.max(a, b), 0.01);
+  return { peaks: peaks.map((v) => v / loudest), levels, onsets };
+}
+function strengthOf(start, end) {
+  if (!music) return 0.8;
+  let best = 0;
+  for (let i = Math.max(0, Math.floor(start / STEP)); i < Math.min(music.levels.length, end / STEP); i++) best = Math.max(best, music.levels[i]);
+  return Number(best.toFixed(2));
+}
+
+const baseName = (file) => file.name.replace(/\.[^.]+$/, "");
+async function loadTbml(file) {
+  const text = await file.text();
+  let beats;
+  try { beats = parseTbml(text); } catch (err) { toast(`${file.name}: ${err.message}`, true); return; }
+  if (trackBeats.length && !await sure("Replace the beats?", `The ${trackBeats.length} beats here make way for the ${beats.length} in ${file.name}. Undo brings them back.`, "Replace", "confirmReplace")) return;
+  trackBeats = beats;
+  lastTap = null;
+  if (!audio.src) {
+    name = baseName(file);
+    lengthMs = parseTtmlTime(/<body[^>]*\sdur="([^"]+)"/.exec(text)?.[1]) || 0;
+  }
+  commit();
+  toast(`${beats.length} beats loaded`);
+}
+async function loadFiles(files) {
+  for (const file of files) {
+    if (/\.(tbml|xml)$/i.test(file.name)) await loadTbml(file);
+    else await loadAudio(file, baseName(file));
+  }
+}
+async function loadYouTube(text) {
+  const id = /(?:v=|youtu\.be\/|shorts\/|embed\/|^)([\w-]{11})(?![\w-])/.exec(text.trim())?.[1];
+  if (!id) { toast("That is not a YouTube link", true); return; }
+  const button = $("load-youtube");
+  button.disabled = true;
+  button.textContent = "Loading…";
+  try {
+    const res = await fetch(`${settings.bridge}/audio/${id}`);
+    if (!res.ok) { toast(`Composer Bridge couldn't get this video (HTTP ${res.status})`, true); return; }
+    const header = (key) => { const v = res.headers.get(key); try { return v && decodeURIComponent(v); } catch (_) { return v; } };
+    const title = [header("x-track-artist"), header("x-track-title")].filter(Boolean).join(" - ") || id;
+    await loadAudio(await res.blob(), title);
+  } catch (_) {
+    toast(location.protocol === "file:" ? "YouTube links need the editor opened with start.ps1"
+      : location.hostname === "localhost" ? "Composer Bridge is not running. Start it, then try again."
+      : `Start Composer Bridge, and add ${location.origin} to the allowed origins in its settings`, true);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Load";
+  }
+}
+
+// ---- Playing ----
+const ICONS = { play: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>',
+  pause: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/></svg>' };
+function togglePlay() {
+  if (!audio.src) { toast("Add the song's audio first, under Import", true); return; }
+  if (counting !== null) { stopCount(); return; }
+  if (!audio.paused) { audio.pause(); if (settings.comeBack) seek(playedFrom); return; }
+  playedFrom = nowMs();
+  if (tab === "sync" && settings.countIn && nowMs() < 500) countIn(settings.countIn); else audio.play();
+}
+let playedFrom = 0, counting = null; // counting: the timer of the count-in
+function countIn(seconds) {
+  $("tap-label").textContent = seconds;
+  counting = setTimeout(() => { if (seconds > 1) countIn(seconds - 1); else { stopCount(); audio.play(); } }, 1000);
+}
+function stopCount() {
+  clearTimeout(counting);
+  counting = null;
+  $("tap-label").textContent = "Tap";
+}
+// A short piece of the song at the place the playhead is dragged to.
+function scrub(ms) {
+  if (!settings.scrub || !audio.paused || !music || performance.now() - scrub.last < 60) return;
+  scrub.last = performance.now();
+  clicks ??= new AudioContext();
+  const source = clicks.createBufferSource(), gain = clicks.createGain(), now = clicks.currentTime;
+  source.buffer = music.data;
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(audio.volume, now + 0.01);
+  gain.gain.setValueAtTime(audio.volume, now + 0.08);
+  gain.gain.linearRampToValueAtTime(0, now + 0.1);
+  source.connect(gain).connect(clicks.destination);
+  source.start(now, clamp(ms / 1000, 0, music.data.duration), 0.1);
+}
+scrub.last = 0;
+function seek(ms) {
+  stopCount();
+  playedFrom = ms;
+  if (audio.src) audio.currentTime = clamp(ms, 0, songLength()) / 1000;
+  lastTap = null;
+  clickedUntil = null;
+  frame();
+}
+for (const event of ["play", "pause", "ended"]) audio.addEventListener(event, () => {
+  $("play").innerHTML = audio.paused ? ICONS.play : ICONS.pause;
+  $("play").setAttribute("aria-label", audio.paused ? "Play" : "Pause");
+  clickedUntil = null;
+  if (audio.paused) lastTap = null;
+  cancelAnimationFrame(frame.id);
+  frame();
+});
+audio.addEventListener("seeked", () => frame());
+
+let clicks = null, clickedUntil = null;
+function playClicks(ms) {
+  if (!latches.click || audio.paused) return;
+  clicks ??= new AudioContext();
+  const until = ms + 120 * audio.playbackRate;
+  for (const beat of trackBeats) {
+    if (beat.start <= (clickedUntil ?? ms - 1) || beat.start > until) continue;
+    const at = clicks.currentTime + Math.max(0, beat.start - ms) / 1000 / audio.playbackRate;
+    const tone = clicks.createOscillator(), gain = clicks.createGain();
+    tone.frequency.value = beat.drop ? 1800 : 1200;
+    gain.gain.setValueAtTime(0.15 + 0.35 * beat.strength, at);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + 0.04);
+    tone.connect(gain).connect(clicks.destination);
+    tone.start(at);
+    tone.stop(at + 0.05);
+  }
+  clickedUntil = until;
+}
+
+let litBeat = null, pulse = 1;
+function frame() {
+  const ms = nowMs();
+  $("now").textContent = showTime(ms);
+  $("playhead").style.transform = `translateX(${(ms / 1000) * zoom}px)`;
+  if (settings.follow && !audio.paused && !dragging && tab === "timeline") {
+    const x = (ms / 1000) * zoom, view = $("scroll");
+    if (x < view.scrollLeft || x > view.scrollLeft + view.clientWidth * 0.75) view.scrollLeft = x - view.clientWidth * 0.25;
+  }
+  const at = trackBeats.length ? lastStarted(trackBeats, ms) : -1;
+  const beat = trackBeats[at], on = beat && ms >= beat.start && ms < beat.end;
+  const el = on ? $("beats").children[at] : null;
+  if (el !== litBeat) { litBeat?.classList.remove("lit"); el?.classList.add("lit"); litBeat = el; }
+  $("which").textContent = trackBeats.length ? `Beat ${beat && ms >= beat.start ? at + 1 : 0} of ${trackBeats.length}` : "";
+  const level = on && !audio.paused ? beatAt(ms) : 0;
+  pulse += (1 + 0.9 * level * level - pulse) * 0.35; // as the dots in Upgraded Lyrics, with Beat at 100%
+  for (const dot of $("pulse").children) dot.style.transform = `scale(${pulse.toFixed(3)})`;
+  $("pulse").classList.toggle("drop", Boolean(on && beat.drop));
+  drawOverview(ms);
+  playClicks(ms);
+  if (!audio.paused || pulse > 1.005) { cancelAnimationFrame(frame.id); frame.id = requestAnimationFrame(frame); }
+}
+
+// ---- Drawing ----
+function fitCanvas(canvas, width, height) {
+  const scale = devicePixelRatio, w = Math.round(width * scale), h = Math.round(height * scale);
+  if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
+  const g = canvas.getContext("2d");
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  g.clearRect(0, 0, width, height);
+  return g;
+}
+const COLORS = {}; // for the canvases, from the theme
+function peakIn(from, to) {
+  let peak = 0;
+  for (let i = Math.max(0, Math.floor(from / STEP)); i < Math.min(music.peaks.length, Math.max(to / STEP, from / STEP + 1)); i++) peak = Math.max(peak, music.peaks[i]);
+  return peak;
+}
+function drawWave() {
+  const view = $("scroll"), width = view.clientWidth, left = view.scrollLeft;
+  if (!width) return;
+  $("wave").style.width = `${width}px`;
+  const g = fitCanvas($("wave"), width, 100);
+  const every = [0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60].find((s) => s * zoom >= 64) || 60;
+  g.font = '500 11px "Geist Mono", Consolas, monospace';
+  for (let n = Math.floor(left / zoom / every) * 4; n * every / 4 * zoom < left + width; n++) {
+    const x = Math.round(n * every / 4 * zoom - left) + 0.5;
+    g.fillStyle = COLORS.line;
+    g.fillRect(x, n % 4 ? 23 : 18, 1, n % 4 ? 5 : 10);
+    if (n % 4 === 0) { g.fillStyle = COLORS.text; g.fillText(every < 1 ? showTime(n * every / 4 * 1000) : showTime(n * every / 4 * 1000).slice(0, -3), x + 4, 14); }
+  }
+  g.fillStyle = COLORS.line;
+  g.fillRect(0, 28, width, 1);
+  if (!music) { g.fillStyle = COLORS.text; g.fillText("No audio: add the song under Import", 12, 68); return; }
+  g.fillStyle = COLORS.wave;
+  for (let x = -(left % 3); x < width; x += 3) { // tied to the song, so bars don't shimmer while scrolling
+    const ms = ((left + x) / zoom) * 1000, h = Math.max(1, peakIn(ms, ms + 3000 / zoom) * 62);
+    g.fillRect(x, 64 - h / 2, 2, h);
+  }
+}
+let overviewBase = null;
+function drawOverview(ms) {
+  const canvas = $("overview"), width = canvas.clientWidth, height = canvas.clientHeight, length = songLength();
+  if (!width) return;
+  if (!overviewBase) { // drawn once per change, then reused every frame
+    fitCanvas(canvas, width, height);
+    overviewBase = [COLORS.wave, COLORS.played].map((color) => {
+      const layer = new OffscreenCanvas(canvas.width, canvas.height), g = layer.getContext("2d");
+      g.scale(devicePixelRatio, devicePixelRatio);
+      g.fillStyle = color;
+      if (music) for (let x = 0; x < width - 8; x += 3) { const h = Math.max(1, peakIn(x / (width - 8) * length, (x + 3) / (width - 8) * length) * (height - 14)); g.fillRect(4 + x, height / 2 - h / 2, 2, h); }
+      g.fillStyle = COLORS.drop;
+      for (const band of dropBands()) g.fillRect(4 + band.start / length * (width - 8), height - 5, Math.max(1, (band.end - band.start) / length * (width - 8)), 2);
+      return layer;
+    });
+  }
+  const g = canvas.getContext("2d"), x = Math.round((4 + ms / length * (width - 8)) * devicePixelRatio);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(overviewBase[0], 0, 0);
+  if (x > 0) g.drawImage(overviewBase[1], 0, 0, x, canvas.height, 0, 0, x, canvas.height);
+  g.fillStyle = COLORS.played;
+  g.fillRect(x, 4, 2, canvas.height - 8);
+}
+function dropBands() {
+  const bands = [];
+  trackBeats.forEach((b, i) => { if (b.drop) { if (i && trackBeats[i - 1].drop) { bands.at(-1).end = b.end; bands.at(-1).count++; } else bands.push({ start: b.start, end: b.end, count: 1 }); } });
+  return bands;
+}
+const place = (el, item) => { el.style.setProperty("--s", item.start / 1000); el.style.setProperty("--d", (item.end - item.start) / 1000); };
+function drawBeats() {
+  const lane = $("beats");
+  while (lane.childElementCount > trackBeats.length) lane.lastChild.remove();
+  while (lane.childElementCount < trackBeats.length) {
+    const el = document.createElement("div");
+    el.innerHTML = '<span></span><i class="l"></i><i class="r"></i><i class="t"></i>';
+    lane.append(el);
+  }
+  trackBeats.forEach((b, i) => {
+    const el = lane.children[i];
+    el.className = `beat${b.drop ? " is-drop" : ""}${b.sel ? " sel" : ""}${el === litBeat ? " lit" : ""}`;
+    place(el, b);
+    el.style.setProperty("--k", b.strength);
+    el.firstChild.textContent = Math.round(b.strength * 100);
+  });
+  $("drops").replaceChildren(...dropBands().map((band) => {
+    const el = document.createElement("div");
+    el.className = "band";
+    el.textContent = `Drop · ${band.count} ${band.count === 1 ? "beat" : "beats"}`;
+    place(el, band);
+    return el;
+  }));
+  const chosen = selected(), one = chosen.length === 1 && chosen[0];
+  $("inspector").hidden = !chosen.length;
+  $("timeline-hint").hidden = chosen.length > 0;
+  if (!chosen.length) return;
+  $("sel-title").textContent = one ? `Beat ${trackBeats.indexOf(one) + 1}` : `${chosen.length} beats`;
+  for (const [id, key] of [["sel-begin", "start"], ["sel-end", "end"]]) {
+    $(id).value = one ? fileTime(one[key]) : "";
+    $(id).disabled = !one;
+  }
+  const strength = chosen.reduce((sum, b) => sum + b.strength, 0) / chosen.length;
+  $("sel-strength").value = strength;
+  $("sel-strength").style.setProperty("--p", `${strength * 100}%`);
+  $("sel-strength-text").textContent = strength.toFixed(2);
+  $("sel-drop").setAttribute("aria-pressed", chosen.every((b) => b.drop));
+}
+function setZoom(next, anchorX = $("scroll").clientWidth / 2) {
+  const view = $("scroll"), at = (view.scrollLeft + anchorX) / zoom;
+  zoom = clamp(next, 5, 1200);
+  layout();
+  view.scrollLeft = at * zoom - anchorX;
+  drawWave();
+  frame();
+}
+function layout() {
+  $("inner").style.width = `${(songLength() / 1000) * zoom + 60}px`;
+  $("inner").style.setProperty("--zoom", zoom);
+  $("zoom-text").textContent = `${Math.round(zoom / 5)}%`;
+  document.body.classList.toggle("tiny", trackBeats.length > 0 && (median(trackBeats.map((b) => b.end - b.start)) / 1000) * zoom < 26);
+}
+function render() {
+  overviewBase = null;
+  $("name").textContent = name;
+  document.title = name === "Untitled" ? "TBML Composer" : `${name} ・ TBML Composer`;
+  $("length").textContent = showTime(songLength());
+  $("audio-name").textContent = audio.src ? name : "Drop the song's audio here";
+  $("audio-info").textContent = audio.src ? showTime(lengthMs) : "MP3, WAV, M4A, OGG or FLAC";
+  $("beats-name").textContent = trackBeats.length ? `${trackBeats.length} beats` : "Drop a .tbml file here";
+  $("beats-info").textContent = trackBeats.length ? `${trackBeats.filter((b) => b.drop).length} in a drop` : "Save TBML in Upgraded Lyrics makes one";
+  $("clear-beats").hidden = !trackBeats.length;
+  $("undo").disabled = !undoStack.length;
+  $("redo").disabled = !redoStack.length;
+  $("tap-count").textContent = trackBeats.length;
+  if (tab === "export") {
+    $("file-name").value = name;
+    $("xml").textContent = trackBeats.length ? tbmlOf(trackBeats, songLength()) : "No beats yet. Import a .tbml file, or tap them under Sync.";
+  }
+  $("download").disabled = $("copy").disabled = !trackBeats.length;
+  layout();
+  drawBeats();
+  drawWave();
+  frame();
+}
+function show(next) {
+  tab = next;
+  stopCount();
+  for (const view of document.querySelectorAll(".view")) view.hidden = view.id !== tab;
+  for (const button of document.querySelectorAll("[data-tab]")) button.setAttribute("aria-selected", button.dataset.tab === tab);
+  lastTap = null;
+  render();
+}
+
+// ---- Tapping ----
+let lastTap = null, taps = [];
+function tap() {
+  if (counting !== null) return;
+  if (audio.paused) { togglePlay(); return; }
+  const at = Math.round(nowMs());
+  if (lastTap !== null && (at - lastTap.start < 120 || at - lastTap.start > 2500 || !trackBeats.includes(lastTap))) {
+    if (at - lastTap.start < 120) return; // a key bounce
+    lastTap = null;
+  }
+  taps = lastTap ? [...taps, at - lastTap.start].slice(-8) : [];
+  const step = taps.length ? median(taps) : 500;
+  const from = lastTap ? lastTap.start : at - 150, to = at + (lastTap ? step * 0.4 : 150);
+  trackBeats = trackBeats.filter((b) => b === lastTap || b.start <= from || b.start >= to);
+  if (lastTap) { lastTap.end = at; lastTap.strength = strengthOf(lastTap.start, at); }
+  const before = trackBeats.findLast((b) => b.start < at), after = trackBeats.find((b) => b.start > at);
+  if (before) before.end = Math.min(before.end, at);
+  lastTap = { start: at, end: Math.round(Math.min(at + step, after?.start ?? Infinity)), strength: 0, drop: latches["tap-drop"] };
+  lastTap.strength = strengthOf(lastTap.start, lastTap.end);
+  trackBeats = [...trackBeats, lastTap].sort((a, b) => a.start - b.start);
+  commit();
+  $("tap-bpm").textContent = taps.length > 2 ? Math.round(60000 * taps.length / taps.reduce((a, b) => a + b, 0)) : "–";
+}
+
+// ---- Editing ----
+// Beats keep their order and never overlap, and two beats that touch stay touching (an edge only with Rolling on).
+const shortest = (beat) => Math.min(settings.minBeat, beat.end - beat.start); // a beat that is shorter already may stay so
+function moveSelected(delta) {
+  const old = trackBeats.map((b) => ({ ...b }));
+  trackBeats.forEach((b, i) => {
+    if (!b.sel) return;
+    delta = Math.max(delta, i ? (old[i - 1].sel ? -Infinity : old[i - 1].start + shortest(old[i - 1]) - b.start) : -b.start);
+    if (i + 1 < old.length && !old[i + 1].sel) delta = Math.min(delta, old[i + 1].start - shortest(old[i]) - b.start);
+  });
+  delta = Math.round(delta);
+  trackBeats.forEach((b, i) => {
+    const next = old[i + 1], joined = next && next.start - old[i].end < JOINED;
+    if (b.sel) { b.start += delta; b.end = next && !next.sel ? (joined ? next.start : Math.min(b.end + delta, next.start)) : b.end + delta; }
+    else if (next?.sel) b.end = joined ? next.start + delta : Math.min(b.end, next.start + delta);
+  });
+}
+function setStart(i, ms) {
+  const b = trackBeats[i], before = trackBeats[i - 1], joined = settings.rolling && before && b.start - before.end < JOINED;
+  b.start = Math.round(clamp(ms, before ? before.start + shortest(before) : 0, b.end - shortest(b)));
+  if (before) before.end = joined ? b.start : Math.min(before.end, b.start);
+}
+function setEnd(i, ms) {
+  const b = trackBeats[i], next = trackBeats[i + 1], joined = settings.rolling && next && next.start - b.end < JOINED;
+  b.end = Math.round(clamp(ms, b.start + shortest(b), joined ? next.end - shortest(next) : next?.start ?? Infinity));
+  if (joined) next.start = b.end;
+}
+function addBeat(ms) {
+  const start = Math.round(ms), after = trackBeats.find((b) => b.start > start), before = trackBeats.findLast((b) => b.start <= start);
+  if ((after && after.start - start < settings.minBeat) || (before && start - before.start < settings.minBeat)) return;
+  const length = settings.newBeat || (trackBeats.length ? median(trackBeats.map((b) => b.end - b.start)) : 500);
+  const end = Math.min(start + length, after?.start ?? Infinity);
+  if (before) before.end = Math.min(before.end, start);
+  for (const b of trackBeats) b.sel = false;
+  trackBeats.push({ start, end, strength: strengthOf(start, end), drop: Boolean(before?.drop && after?.drop), sel: true });
+  trackBeats.sort((a, b) => a.start - b.start);
+  commit();
+}
+function deleteSelected() { trackBeats = trackBeats.filter((b) => !b.sel); commit(); }
+function toggleDrop() {
+  const chosen = selected(), drop = !chosen.every((b) => b.drop);
+  for (const b of chosen) b.drop = drop;
+  commit();
+}
+// The nearest beat edge, hit or playhead within its snap distance, or the same time. forPlayhead: what moves is the playhead.
+function snapped(ms, event, forPlayhead = false) {
+  let best = null, isHit = false;
+  if ((forPlayhead ? settings.snapSeek : settings.snap) && !event.altKey) {
+    const moving = forPlayhead ? [] : selected().flatMap((b) => [b.start, b.end]);
+    const edges = trackBeats.filter((b) => forPlayhead || !b.sel).flatMap((b) => [b.start, b.end]).filter((at) => !moving.some((own) => Math.abs(own - at) < JOINED));
+    for (const [on, points, distance, hit] of [[settings.snapBeats, edges, settings.beatDistance], [settings.snapHits, music?.onsets || [], settings.hitDistance, true], [settings.snapPlayhead && !forPlayhead, [nowMs()], settings.playheadDistance]])
+      for (const at of on ? points : []) if (Math.abs(at - ms) * zoom / 1000 <= distance && (best === null || Math.abs(at - ms) < Math.abs(best - ms))) { best = at; isHit = Boolean(hit); }
+  }
+  $("snapline").hidden = best === null;
+  $("snapline").className = isHit ? "hit" : "";
+  if (best !== null) $("snapline").style.transform = `translateX(${(best / 1000) * zoom}px)`;
+  return best ?? ms;
+}
+
+let dragging = false;
+const laneMs = (event) => ((event.clientX - $("inner").getBoundingClientRect().left) / zoom) * 1000;
+function drag(event, onMove, onEnd = () => {}) {
+  const target = event.currentTarget, from = event.clientX, fromY = event.clientY;
+  let moved = false;
+  dragging = true;
+  target.setPointerCapture(event.pointerId);
+  const move = (e) => { if (!moved && Math.hypot(e.clientX - from, e.clientY - fromY) < 3) return; moved = true; onMove(e); };
+  const end = () => {
+    target.removeEventListener("pointermove", move);
+    target.removeEventListener("pointerup", end);
+    target.removeEventListener("pointercancel", end);
+    dragging = false;
+    $("snapline").hidden = true;
+    onEnd(moved);
+  };
+  target.addEventListener("pointermove", move);
+  target.addEventListener("pointerup", end);
+  target.addEventListener("pointercancel", end);
+}
+function dragRange(event, lane, onRange, onEnd) {
+  const from = laneMs(event), ghost = document.createElement("div");
+  ghost.className = "ghost";
+  drag(event, (e) => {
+    const [a, b] = [from, laneMs(e)].sort((x, y) => x - y);
+    Object.assign(ghost.style, { left: `${(a / 1000) * zoom}px`, width: `${((b - a) / 1000) * zoom}px` });
+    $("inner").append(ghost);
+    onRange(a, b);
+  }, (moved) => { ghost.remove(); onEnd(moved, from); });
+}
+$("beats").addEventListener("pointerdown", (event) => {
+  if (event.button) return;
+  document.activeElement?.blur();
+  const el = event.target.closest(".beat");
+  if (!el) {
+    const keep = event.ctrlKey || event.shiftKey ? new Set(selected()) : new Set();
+    dragRange(event, "beats", (a, b) => {
+      for (const beat of trackBeats) beat.sel = keep.has(beat) || (beat.end > a && beat.start < b);
+      drawBeats();
+    }, (moved) => { if (!moved && !keep.size) for (const beat of trackBeats) beat.sel = false; drawBeats(); });
+    return;
+  }
+  const i = [...$("beats").children].indexOf(el), beat = trackBeats[i], edge = event.target.className;
+  const wasSelected = beat.sel, plain = !event.ctrlKey && !event.shiftKey;
+  if (event.ctrlKey) beat.sel = !beat.sel;
+  else if (event.shiftKey && selected().length) {
+    const anchor = trackBeats.findIndex((b) => b.sel);
+    trackBeats.forEach((b, j) => { if (j >= Math.min(anchor, i) && j <= Math.max(anchor, i)) b.sel = true; });
+  } else if (!wasSelected) for (const b of trackBeats) b.sel = b === beat;
+  drawBeats();
+  if (!beat.sel) return;
+  const before = trackBeats.map((b) => ({ ...b })), at = laneMs(event), y = event.clientY;
+  drag(event, (e) => {
+    trackBeats.forEach((b, j) => Object.assign(b, before[j]));
+    const moved = laneMs(e) - at;
+    if (edge === "l") setStart(i, snapped(before[i].start + moved, e));
+    else if (edge === "r") setEnd(i, snapped(before[i].end + moved, e));
+    else if (edge === "t") for (const b of selected()) b.strength = Number(clamp(b.strength + (y - e.clientY) / (settings.beatHeight - 38), 0, 1).toFixed(2));
+    else moveSelected(snapped(before[i].start + moved, e) - before[i].start);
+    drawBeats();
+  }, (moved) => {
+    if (moved) commit();
+    else if (plain && wasSelected) { for (const b of trackBeats) b.sel = b === beat; drawBeats(); }
+  });
+});
+$("beats").addEventListener("dblclick", (event) => { if (!event.target.closest(".beat")) addBeat(snapped(laneMs(event), event)); $("snapline").hidden = true; });
+$("drops").addEventListener("pointerdown", (event) => {
+  if (event.button) return;
+  const before = trackBeats.map((b) => b.drop), first = trackBeats.find((b) => b.end > laneMs(event));
+  const drop = !(first?.drop && first.start <= laneMs(event)); // starting on a drop takes beats out of it
+  dragRange(event, "drops", (a, b) => {
+    trackBeats.forEach((beat, i) => (beat.drop = beat.end > a && beat.start < b ? drop : before[i]));
+    drawBeats();
+  }, (moved, at) => {
+    if (!moved) { const beat = trackBeats.find((b) => at >= b.start && at < b.end); if (beat) beat.drop = !beat.drop; }
+    commit();
+  });
+});
+const seekTo = (ms) => { seek(ms); scrub(ms); };
+$("wave").addEventListener("pointerdown", (event) => { if (event.button) return; seekTo(snapped(laneMs(event), event, true)); drag(event, (e) => seekTo(snapped(laneMs(e), e, true))); });
+const overviewMs = (e) => { const box = $("overview").getBoundingClientRect(); return clamp((e.clientX - box.left - 4) / (box.width - 8), 0, 1) * songLength(); };
+$("overview").addEventListener("pointerdown", (event) => { if (event.button) return; seekTo(overviewMs(event)); drag(event, (e) => seekTo(overviewMs(e))); });
+$("scroll").addEventListener("scroll", drawWave);
+$("scroll").addEventListener("wheel", (event) => {
+  event.preventDefault();
+  if (event.ctrlKey) setZoom(zoom * Math.exp(-event.deltaY / 400), event.clientX - $("scroll").getBoundingClientRect().left);
+  else $("scroll").scrollLeft += event.deltaX || event.deltaY;
+}, { passive: false });
+
+// ---- Settings window ----
+const KEY_NAMES = { " ": "Space", ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Delete: "Del", Escape: "Esc" };
+const currentKeys = (id) => keysOf(id, looks.layout, looks.keys);
+function keysText(code) {
+  const keys = readKeys(code);
+  if (!keys) return "";
+  return [keys.mod && "Ctrl", keys.shift && !isSymbol(keys.key) && "Shift", keys.alt && "Alt", KEY_NAMES[keys.key] || (keys.key.length === 1 ? keys.key.toUpperCase() : keys.key)].filter(Boolean).join(" ");
+}
+function showKeys() {
+  for (const el of document.querySelectorAll("[data-key]")) { el.textContent = keysText(currentKeys(el.dataset.key)); el.hidden = !el.textContent; }
+  for (const [id, text, action] of [["undo", "Undo", "global.undo"], ["redo", "Redo", "global.redo"], ["play", "Play or pause", "global.playPause"], ["open-settings", "Settings", "global.settings"]])
+    $(id).title = [text, keysText(currentKeys(action))].filter(Boolean).join(" · ");
+}
+function applySettings() {
+  for (const id of ["follow", "snap", "rolling"]) $(id).setAttribute("aria-pressed", settings[id]);
+  document.body.classList.toggle("no-hints", !settings.showHints);
+  $("pulse").hidden = !settings.showDots;
+  audio.preservesPitch = settings.preservePitch;
+  $("timeline").style.setProperty("--row", `${settings.beatHeight}px`);
+  render();
+}
+function setSetting(id, value) {
+  settings[id] = value;
+  saveSettings();
+  applySettings();
+  showSections();
+}
+function applyTheme(theme = findTheme(looks.theme)) {
+  const all = resolveTheme(theme), root = document.documentElement;
+  for (const [key, name] of COLOURS) root.style.setProperty(name, all[key]);
+  root.style.setProperty("--on-accent", all["on-accent"]);
+  root.style.colorScheme = root.dataset.scheme = theme.scheme;
+  Object.assign(COLORS, { wave: all.wave, played: all["wave-progress"], text: all["text-tertiary"], drop: all.warning, line: `rgb(${rgbOf(all.text).join(" ")} / .16)` });
+  $("theme-button").lastChild.textContent = theme.name;
+  overviewBase = null;
+  drawWave();
+  frame();
+}
+function pickTheme(id) { looks.theme = id; saveSettings(); applyTheme(); }
+
+// A small element builder: text goes in as text, so names from theme codes can't add markup.
+function h(tag, { attrs = {}, ...props } = {}, ...children) {
+  const el = Object.assign(document.createElement(tag), props);
+  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+  el.append(...children.filter((child) => child || child === 0));
+  return el;
+}
+function icon(path, size = 17) {
+  const box = h("span", { innerHTML: `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>` });
+  return box.firstChild;
+}
+const DRAW = {
+  changed: '<path d="m4 20 1-5L16 4l4 4L9 19zM13 7l4 4"/>', general: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2"/>',
+  theme: '<path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.6-2.2-.5-1.5.4-2.8 2-2.800H18a3 3 0 0 0 3-3.500C20.5 6.5 16.7 3 12 3z"/><path d="M7.5 11v.01M11 7.500v.01M15.5 8.500v.01"/>',
+  shortcuts: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10v.01M10 10v.01M14 10v.01M18 10v.01M7 14h10"/>', confirm: '<path d="M12 4 2.5 20h19zM12 10v4M12 17v.01"/>',
+  playback: '<path d="M7 4.500v15l12-7.500z" fill="currentColor"/>', sync: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', timeline: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16"/>',
+  snap: '<path d="M5 4v8a7 7 0 0 0 14 0V4h-4v8a3 3 0 0 1-6 0V4zM5 8h4M15 8h4"/>', advanced: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  star: '<path d="m12 3.5 2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8-5.4 2.8 1-6L3.3 9.900l6-.9z"/>', edit: '<path d="m4 20 1-5L16 4l4 4L9 19z"/>', bin: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  dark: '<path d="M19 14.500A8 8 0 0 1 9.5 5 8 8 0 1 0 19 14.500z"/>', light: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.400M17.6 17.6 19 19M19 5l-1.4 1.400M6.4 17.6 5 19"/>',
+};
+
+// Asks in the page's own window. Answers the value of the button, or null when closed.
+function ask({ title, text, buttons, setting }) {
+  if (setting && !settings[setting]) return Promise.resolve(buttons.at(-1).value);
+  const quiet = h("button", { type: "button", className: "switch", attrs: { role: "switch", "aria-checked": "false", "aria-label": "Don't ask again" }, onclick: () => quiet.setAttribute("aria-checked", quiet.getAttribute("aria-checked") !== "true") });
+  let answer = null;
+  const box = $("ask");
+  const all = buttons.map(({ label, value, kind = "" }) => h("button", { type: "button", className: `raised ${kind}`, textContent: label, onclick: () => { answer = value; box.close(); } }));
+  box.replaceChildren(h("h2", { textContent: title }), h("p", { textContent: text }),
+    h("div", { className: "line end" }, setting && h("label", {}, quiet, "Don't ask again"), h("button", { type: "button", className: "raised", textContent: "Cancel", onclick: () => box.close() }), ...all));
+  box.showModal();
+  return new Promise((resolve) => box.addEventListener("close", () => {
+    if (answer !== null && quiet.getAttribute("aria-checked") === "true") setSetting(setting, false);
+    resolve(answer);
+  }, { once: true }));
+}
+const sure = async (title, text, label, setting) => Boolean(await ask({ title, text, setting, buttons: [{ label, value: true, kind: "danger" }] }));
+
+let section = "general", draft = null, stopListening = null; // draft: the theme being edited, with { isNew }
+function openSettings(at = section) {
+  section = at;
+  $("search").value = "";
+  if (!$("settings").open) $("settings").showModal();
+  showSections();
+  showPage();
+}
+function showSections() {
+  const query = $("search").value.trim();
+  $("sections").replaceChildren(...SECTIONS.flatMap(([id, label, heading]) => [
+    heading && h("h3", { textContent: heading }),
+    h("button", { type: "button", attrs: !query && id === section ? { "aria-current": "page" } : {}, onclick: () => { closeEditor(false); section = id; $("search").value = ""; showSections(); showPage(); } },
+      icon(DRAW[id]), label, id === "changed" && changedSettings().length > 0 && h("small", { textContent: changedSettings().length })),
+  ]).filter(Boolean));
+}
+function textOf(label, about) { return h("div", {}, h("b", { textContent: label }), about && h("p", { textContent: about })); }
+function settingRow(id) {
+  const item = SETTINGS[id], name = { "aria-label": item.label };
+  if (typeof item.value === "boolean") {
+    const control = h("button", { type: "button", className: "switch", attrs: { role: "switch", "aria-checked": settings[id], ...name }, onclick: () => { setSetting(id, !settings[id]); control.setAttribute("aria-checked", settings[id]); } });
+    return h("div", { className: "row" }, textOf(item.label, item.about), control);
+  }
+  if (typeof item.value === "string") {
+    const control = h("input", { className: "field", value: settings[id], spellcheck: false, attrs: name, onchange: () => {
+      const value = control.value.trim().replace(/\/+$/, "") || item.value;
+      if (item.valid(value)) setSetting(id, value); else toast("That must be an address on this computer, like http://localhost:7777", true);
+      control.value = settings[id];
+    } });
+    return h("div", { className: "row" }, textOf(item.label, item.about), control);
+  }
+  const readout = h("output"), slider = h("input", { type: "range", min: item.min, max: item.max, step: item.step, attrs: name });
+  const update = () => { slider.value = settings[id]; readout.textContent = item.text(settings[id]); slider.style.setProperty("--p", `${((settings[id] - item.min) / (item.max - item.min)) * 100}%`); };
+  slider.oninput = () => { setSetting(id, Number(slider.value)); update(); };
+  update();
+  return h("div", { className: "row" }, textOf(item.label, item.about),
+    item.current && h("button", { type: "button", className: "link", textContent: "Use current", onclick: () => { setSetting(id, item.current()); update(); } }), readout, slider);
+}
+function settingRows(ids) {
+  let group;
+  return ids.flatMap((id) => {
+    const heading = SETTINGS[id].group !== group && SETTINGS[id].group && h("h3", { textContent: SETTINGS[id].group });
+    group = SETTINGS[id].group;
+    return [heading, settingRow(id)].filter(Boolean);
+  });
+}
+function showPage() {
+  stopListening?.();
+  const query = $("search").value.trim().toLowerCase();
+  $("page").replaceChildren(...(query ? foundRows(query) : pageOf(section)));
+  $("page").scrollTop = 0;
+}
+function pageOf(id) {
+  if (id === "theme") return draft ? editorPage() : themePage();
+  if (id === "shortcuts") return shortcutsPage();
+  if (id === "changed") return changedSettings().length ? changedSettings().map(settingRow) : [h("p", { className: "note", textContent: "Every setting is at its default." })];
+  const rows = settingRows(Object.keys(SETTINGS).filter((key) => SETTINGS[key].section === id));
+  if (id === "general") rows.push(h("h3", { textContent: "Reset" }), h("div", { className: "row" }, textOf("Reset to defaults", "Restore all settings to their original values. Your beats, themes and shortcuts stay."),
+    h("button", { type: "button", className: "raised", textContent: "Reset all", onclick: async () => {
+      if (!await sure("Reset all settings?", "Restore every setting to its default value. Your beats, themes and shortcuts are not affected.", "Reset", "confirmReset")) return;
+      for (const key of Object.keys(SETTINGS)) settings[key] = SETTINGS[key].value;
+      saveSettings(); applySettings(); showSections(); showPage();
+    } })));
+  return rows;
+}
+function foundRows(query) {
+  const has = (...texts) => query.split(/\s+/).every((word) => texts.join(" ").toLowerCase().includes(word));
+  const rows = SECTIONS.flatMap(([id, label]) => {
+    const found = id === "theme" ? [...THEMES, ...looks.mine].filter((t) => has("theme", t.name, t.scheme)) : id === "shortcuts" ? KEYS.filter((k) => has("shortcut", k[2])) : Object.keys(SETTINGS).filter((key) => SETTINGS[key].section === id && has(label, SETTINGS[key].label, SETTINGS[key].about, SETTINGS[key].words || ""));
+    if (!found.length) return [];
+    return [h("h3", { textContent: label }), ...(id === "theme" ? [themeCards(found)] : found.map(id === "shortcuts" ? keyRow : settingRow))];
+  });
+  return rows.length ? rows : [h("p", { className: "note", textContent: "No settings match." })];
+}
+
+// Themes
+function themeCards(themes) {
+  return h("div", { className: "choices", attrs: { role: "radiogroup", "aria-label": "Themes" } }, ...themes.map((theme) => {
+    const all = resolveTheme(theme), mine = looks.mine.includes(theme), starred = looks.stars.includes(theme.id);
+    const star = h("button", { type: "button", title: "Show in the theme menu", attrs: { "aria-pressed": starred, "aria-label": `Show ${theme.name} in the theme menu` }, onclick: () => {
+      looks.stars = looks.stars.includes(theme.id) ? looks.stars.filter((id) => id !== theme.id) : [...looks.stars, theme.id];
+      star.setAttribute("aria-pressed", looks.stars.includes(theme.id));
+      saveSettings();
+    } }, icon(DRAW.star, 15));
+    const pick = h("button", { type: "button", className: "pick", attrs: { role: "radio", "aria-checked": theme.id === looks.theme }, onclick: () => {
+      pickTheme(theme.id);
+      for (const other of $("page").querySelectorAll(".pick")) other.setAttribute("aria-checked", other === pick);
+    } },
+      h("span", { className: "chips" }, ...["bg", "bg-elevated", "accent", "accent-warm", "text", "error"].map((key) => { const chip = h("i"); chip.style.background = all[key]; return chip; })),
+      h("b", { textContent: `${theme.name} ` }, icon(DRAW[theme.scheme], 12)), h("small", { textContent: theme.about || "Your saved theme." }));
+    return h("div", { className: "choice" }, pick, h("div", { className: "corner" },
+      mine && h("button", { type: "button", title: "Edit theme", attrs: { "aria-label": `Edit ${theme.name}` }, onclick: () => editTheme({ ...theme, tokens: { ...theme.tokens }, isNew: false }) }, icon(DRAW.edit, 15)),
+      mine && h("button", { type: "button", title: "Delete theme", attrs: { "aria-label": `Delete ${theme.name}` }, onclick: async () => {
+        if (!await sure("Delete theme?", `"${theme.name}" will be removed permanently.`, "Delete")) return;
+        looks.mine = looks.mine.filter((t) => t !== theme);
+        looks.stars = looks.stars.filter((id) => id !== theme.id);
+        pickTheme(findTheme(looks.theme) ? looks.theme : "default");
+        showPage();
+      } }, icon(DRAW.bin, 15)), star));
+  }));
+}
+function importRow(label, about, hint, read) {
+  const field = h("input", { className: "field", placeholder: hint, spellcheck: false, attrs: { "aria-label": label } });
+  const go = () => { try { read(field.value); } catch (err) { toast(err.message, true); } };
+  field.onkeydown = (e) => { if (e.key === "Enter") go(); };
+  return [h("h3", { textContent: label }), h("p", { className: "note", textContent: about }), h("div", { className: "line" }, field, h("button", { type: "button", className: "raised", textContent: "Import", onclick: go }))];
+}
+function themePage() {
+  return [h("h3", { textContent: "Built-in" }), themeCards(THEMES.slice(0, BUILT_IN)), h("h3", { textContent: "Classics" }), themeCards(THEMES.slice(BUILT_IN)),
+    looks.mine.length && h("h3", { textContent: "Your themes" }), looks.mine.length && themeCards(looks.mine),
+    h("div", { className: "line end" }, h("button", { type: "button", className: "raised", textContent: "Customize current", onclick: () => {
+      const base = findTheme(looks.theme);
+      editTheme({ id: crypto.randomUUID(), name: `${base.name} (copy)`, scheme: base.scheme, tokens: { ...base.tokens }, isNew: true });
+    } })),
+    ...importRow("Import a theme code", "Paste a code from here or from Composer to add it to your themes.", "ctm1:dark:...", (code) => {
+      const theme = { id: crypto.randomUUID(), about: "Imported from a code.", ...readThemeCode(code) };
+      looks.mine.push(theme);
+      pickTheme(theme.id);
+      showPage();
+      toast(`${theme.name} added`);
+    })].filter(Boolean);
+}
+function editTheme(theme) { draft = theme; section = "theme"; $("search").value = ""; showSections(); showPage(); applyTheme(draft); }
+function closeEditor(redraw = true) {
+  if (!draft) return;
+  draft = null;
+  applyTheme();
+  if (redraw) showPage();
+}
+function segments(label, options, value, onPick) {
+  const tray = h("div", { className: "tray", attrs: { role: "group", "aria-label": label } }, ...options.map(([id, text]) => h("button", { type: "button", textContent: text, attrs: { "aria-pressed": id === value }, onclick: (e) => {
+    for (const other of tray.children) other.setAttribute("aria-pressed", other === e.currentTarget);
+    onPick(id);
+  } })));
+  return tray;
+}
+function editorPage() {
+  const code = h("textarea", { className: "field", readOnly: true, spellcheck: false, attrs: { "aria-label": "Theme code" } }), warning = h("p", { className: "note warn", attrs: { role: "status" } });
+  const list = h("div"), refreshers = [];
+  let all = false;
+  const update = () => {
+    const colours = resolveTheme(draft), ratio = contrast(colours.text, colours.bg);
+    for (const refresh of refreshers) refresh(colours);
+    code.value = themeCode(draft);
+    warning.hidden = ratio >= 4.5;
+    warning.textContent = `Text on background is ${ratio.toFixed(1)}:1. Below 4.5:1 it is hard to read.`;
+    applyTheme(draft);
+  };
+  const colourRow = ([key, , label]) => {
+    const picker = h("input", { type: "color", attrs: { "aria-label": `${label} colour` } }), field = h("input", { className: "field", spellcheck: false, attrs: { "aria-label": `${label} hex` } }), swatch = h("span", { className: "colour" }, picker);
+    picker.oninput = () => { draft.tokens[key] = picker.value; update(); };
+    field.onchange = () => { const hex = field.value.trim(); if (isHex(hex)) draft.tokens[key] = hex; else toast("Write the colour like #818cf8", true); update(); };
+    refreshers.push((colours) => { field.value = colours[key]; picker.value = `#${rgbOf(colours[key]).map((v) => v.toString(16).padStart(2, "0")).join("")}`; swatch.style.background = colours[key]; });
+    return h("div", { className: "row" }, h("div", {}, h("b", { textContent: label })), swatch, field);
+  };
+  const fill = () => {
+    refreshers.length = 0;
+    const shown = COLOURS.filter(([key]) => all || QUICK_COLOURS.includes(key));
+    list.replaceChildren(h("p", { className: "note", textContent: all ? "Every colour this editor uses." : "Set a handful of core colours. Borders, muted text and hover colours follow from these." }),
+      ...shown.flatMap((colour, i) => [all && colour[3] !== shown[i - 1]?.[3] && h("h3", { textContent: colour[3] }), colourRow(colour)]).filter(Boolean));
+    update();
+  };
+  const title = h("input", { className: "field", value: draft.name, maxLength: 60, spellcheck: false, attrs: { "aria-label": "Theme name" }, oninput: () => { draft.name = title.value.trim() || "My theme"; update(); } });
+  const page = [h("h3", { textContent: "Theme name" }), h("div", { className: "line" }, title),
+    h("div", { className: "line" }, segments("Base", [["dark", "Dark"], ["light", "Light"]], draft.scheme, (scheme) => { draft.scheme = scheme; update(); }), segments("Colours shown", [["quick", "Quick"], ["advanced", "Advanced"]], "quick", (id) => { all = id === "advanced"; fill(); })),
+    warning, list, h("h3", { textContent: "Share this theme" }), h("p", { className: "note", textContent: "This code also works in Composer." }), h("div", { className: "line" }, code),
+    h("div", { className: "line end" }, h("button", { type: "button", className: "raised", textContent: "Copy code", onclick: () => copy(code.value) }), h("button", { type: "button", className: "raised", textContent: "Discard", onclick: () => closeEditor() }),
+      h("button", { type: "button", className: "raised lit", textContent: draft.isNew ? "Save theme" : "Save changes", onclick: () => {
+        const { isNew, ...theme } = draft;
+        looks.mine = isNew ? [...looks.mine, theme] : looks.mine.map((t) => (t.id === theme.id ? theme : t));
+        looks.theme = theme.id;
+        saveSettings();
+        closeEditor();
+        toast(`${theme.name} saved`);
+      } }))];
+  fill();
+  return page;
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast("Copied"); } catch (_) { toast("The browser didn't allow copying", true); }
+}
+
+// Shortcuts
+function useKeys(layout, own) { looks.layout = layout; looks.keys = own; saveSettings(); showKeys(); showPage(); }
+async function pickLayout(id) {
+  const own = looks.keys, count = Object.keys(own).length, { name } = LAYOUTS[id];
+  if (id === looks.layout) return;
+  let keep = false;
+  if (count) {
+    const answer = await ask({ title: `Switch to ${name}?`, text: `You changed ${count} ${count === 1 ? "shortcut" : "shortcuts"}. Keep that on top of ${name}, or use ${name} as it comes? Keys that ${name} needs for something else are not kept.`,
+      buttons: [{ label: `Use ${name} as is`, value: "clean" }, { label: "Keep my changes", value: "keep", kind: "lit" }] });
+    if (!answer) return;
+    keep = answer === "keep";
+  }
+  useKeys(id, keep ? Object.fromEntries(Object.entries(own).filter(([key, code]) => !clashes(key, code, id, own).length)) : {});
+}
+function keyRow([id, , label, , typing]) {
+  const text = keysText(currentKeys(id));
+  const button = h("button", { type: "button", className: "bind", attrs: { "aria-label": `Change shortcut for ${label}, currently ${text || "none"}` }, onclick: () => listen(id, typing, button) }, h("kbd", { textContent: text || "None" }));
+  return h("div", { className: "row" }, h("div", { textContent: label }), h("div", { className: "keys" }, id in looks.keys && h("button", { type: "button", className: "link", textContent: "Reset", onclick: () => {
+    const { [id]: _, ...rest } = looks.keys;
+    const taken = clashes(id, keysOf(id, looks.layout, rest), looks.layout, rest);
+    if (taken.length) toast(`Those keys now do something else: ${nameOfKey(taken[0])}`, true); else useKeys(looks.layout, rest);
+  } }), button));
+}
+const nameOfKey = (id) => KEYS.find(([known]) => known === id)[2];
+function listen(id, typing, button) {
+  stopListening?.();
+  button.firstChild.textContent = typing ? "Press keys with Ctrl…" : "Press keys…";
+  const hear = async (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const keys = pressedKeys(event);
+    if (!keys || event.repeat) return;
+    if (keys.key === "Escape") { stopListening(); return; }
+    if (typing && !keys.mod) return;
+    stopListening();
+    const code = writeKeys(keys), others = clashes(id, code, looks.layout, looks.keys);
+    if (others.length && !await ask({ title: "Shortcut conflict", text: `${keysText(code)} is already used by: ${others.map(nameOfKey).join(", ")}. Replacing leaves that without a shortcut.`, buttons: [{ label: "Replace", value: true, kind: "lit" }] })) return;
+    const at = $("page").scrollTop, query = $("search").value;
+    useKeys(looks.layout, { ...looks.keys, [id]: code, ...Object.fromEntries(others.map((other) => [other, "none"])) });
+    $("search").value = query;
+    $("page").scrollTop = at;
+    if (keys.mod && ["t", "n", "w", "Tab"].includes(keys.key)) toast(`The browser may keep ${keysText(code)} for itself`, true);
+  };
+  stopListening = () => { removeEventListener("keydown", hear, true); stopListening = null; button.firstChild.textContent = keysText(currentKeys(id)) || "None"; };
+  addEventListener("keydown", hear, true);
+}
+function shortcutsPage() {
+  const layouts = h("div", { className: "choices", attrs: { role: "radiogroup", "aria-label": "Shortcut presets" } }, ...Object.entries(LAYOUTS).map(([id, { name, about, keys }]) => h("div", { className: "choice" },
+    h("button", { type: "button", className: "pick", attrs: { role: "radio", "aria-checked": id === looks.layout }, onclick: () => pickLayout(id) }, h("b", { textContent: name }), h("small", { textContent: about }), h("small", { textContent: Object.keys(keys).length ? `${Object.keys(keys).length} changes` : "Default" })))));
+  return [h("h3", { textContent: "Presets" }), layouts,
+    h("div", { className: "line end" }, Object.keys(looks.keys).length > 0 && h("button", { type: "button", className: "raised", textContent: "Reset my changes", onclick: async () => {
+      if (await sure("Reset your changes?", `Clear the keys you changed and go back to ${LAYOUTS[looks.layout].name} as it comes.`, "Reset", "confirmKeys")) useKeys(looks.layout, {});
+    } }), h("button", { type: "button", className: "raised", textContent: "Copy my code", onclick: () => copy(keysCode(looks.layout, looks.keys)) })),
+    ...[["global", "General"], ["sync", "Sync"], ["timeline", "Timeline"]].flatMap(([place, label]) => [h("h3", { textContent: label }), ...KEYS.filter((key) => key[1] === place).map(keyRow)]),
+    ...importRow("Import a shortcuts code", "Paste a code from here or from Composer. Actions this editor doesn't have are left out.", "csk1:composer:9:...", (code) => { const { layout, own } = readKeysCode(code); useKeys(layout, own); toast("Shortcuts imported"); })];
+}
+
+$("open-settings").addEventListener("click", () => openSettings());
+$("close-settings").addEventListener("click", () => $("settings").close());
+$("search").addEventListener("input", () => { closeEditor(false); showSections(); showPage(); });
+$("settings").addEventListener("cancel", (e) => { if (draft) { e.preventDefault(); closeEditor(); } });
+$("settings").addEventListener("close", () => { stopListening?.(); closeEditor(false); });
+$("settings").addEventListener("pointerdown", (e) => { if (e.target === $("settings")) $("settings").close(); }); // the backdrop
+$("settings").addEventListener("keydown", (e) => { if (e.key === "/" && !e.target.matches("input, textarea")) { e.preventDefault(); $("search").focus(); } });
+$("theme-menu").addEventListener("beforetoggle", (e) => {
+  if (e.newState !== "open") return;
+  const box = $("theme-button").getBoundingClientRect();
+  Object.assign($("theme-menu").style, { top: `${box.bottom + 6}px`, right: `${innerWidth - box.right}px` });
+  $("theme-menu").replaceChildren(...looks.stars.map(findTheme).map((theme) => {
+    const all = resolveTheme(theme), swatch = h("span", { className: "swatch" }, ...["bg", "accent", "bg-dark", "text"].map((key) => { const part = h("i"); part.style.background = all[key]; return part; }));
+    return h("button", { type: "button", attrs: { role: "menuitemradio", "aria-checked": theme.id === looks.theme }, onclick: () => { pickTheme(theme.id); $("theme-menu").hidePopover(); } }, swatch, h("span", {}, theme.name, h("small", { textContent: theme.scheme === "light" ? "Light" : "Dark" })));
+  }), h("button", { type: "button", className: "all", attrs: { role: "menuitem" }, onclick: () => { $("theme-menu").hidePopover(); openSettings("theme"); } }, icon(DRAW.theme), "All themes"));
+});
+
+// ---- Controls ----
+const latches = { click: false, "tap-drop": false }; // the other buttons are settings, and are remembered
+function toggleLatch(id) {
+  latches[id] = !latches[id];
+  $(id).setAttribute("aria-pressed", latches[id]);
+  if (id === "click") clickedUntil = null;
+  if (id === "tap-drop") $("tap").classList.toggle("drop", latches[id]);
+}
+for (const id of Object.keys(latches)) { $(id).setAttribute("aria-pressed", latches[id]); $(id).addEventListener("click", () => toggleLatch(id)); }
+for (const id of ["follow", "snap", "rolling"]) $(id).addEventListener("click", () => setSetting(id, !settings[id]));
+
+function knob(id, label, { min, max, step, value, text, onChange, normal = () => value }) {
+  const el = $(id), arc = 2 * Math.PI * 16;
+  el.innerHTML = `<svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke-linecap="round"><g transform="rotate(135 20 20)"><circle cx="20" cy="20" r="16" stroke="var(--bg-elevated)" stroke-width="3" stroke-dasharray="${arc * 0.75} ${arc}"/><circle class="on" cx="20" cy="20" r="16" stroke="var(--accent)" stroke-width="3"/></g><circle cx="20" cy="20" r="11.5" fill="var(--knob)" stroke="var(--edge)"/><path class="tick" d="M20 11.5v4" stroke="var(--ink)" stroke-width="2"/></svg><span>${label}<b></b></span>`;
+  const control = { value, set(next) {
+    control.value = Number(clamp(Math.round(next / step) * step, min, max).toFixed(2));
+    const part = (control.value - min) / (max - min);
+    el.querySelector(".on").setAttribute("stroke-dasharray", `${arc * 0.75 * part} ${arc}`);
+    el.querySelector(".on").style.opacity = part ? 1 : 0;
+    el.querySelector(".tick").setAttribute("transform", `rotate(${-135 + 270 * part} 20 20)`);
+    el.querySelector("b").textContent = text(control.value);
+    for (const [key, v] of Object.entries({ valuemin: min, valuemax: max, valuenow: control.value, valuetext: text(control.value) })) el.setAttribute(`aria-${key}`, v);
+    onChange(control.value);
+  } };
+  el.title = "Drag up or down. Double-click to reset";
+  el.addEventListener("pointerdown", (e) => { const from = control.value, y = e.clientY; drag(e, (m) => control.set(from + ((y - m.clientY) / 120) * (max - min))); });
+  el.addEventListener("dblclick", () => control.set(normal()));
+  el.addEventListener("wheel", (e) => { e.preventDefault(); control.set(control.value - Math.sign(e.deltaY) * step); }, { passive: false });
+  el.addEventListener("keydown", (e) => {
+    const way = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
+    if (way) { e.preventDefault(); e.stopPropagation(); control.set(control.value + way * step); }
+  });
+  control.set(value);
+  return control;
+}
+function setRate(v) {
+  audio.defaultPlaybackRate = audio.playbackRate = v;
+  if (v !== 1) looks.slowRate = v;
+  looks.rate = v;
+}
+const rate = knob("rate", "Rate", { min: 0.25, max: 1.5, step: 0.05, value: (settings.rememberRate && looks.rate) || settings.defaultRate, normal: () => settings.defaultRate, text: asRate, onChange: (v) => { setRate(v); saveSettings(); } });
+knob("volume", "Volume", { min: 0, max: 1, step: 0.05, value: (settings.rememberVolume ? looks.volume : null) ?? 1, normal: () => 1, text: (v) => `${Math.round(v * 100)}%`, onChange: (v) => { audio.volume = looks.volume = v; saveSettings(); } });
+
+for (const button of document.querySelectorAll("[data-tab]")) button.addEventListener("click", () => show(button.dataset.tab));
+$("play").addEventListener("click", togglePlay);
+$("undo").addEventListener("click", () => timeTravel(undoStack, redoStack));
+$("redo").addEventListener("click", () => timeTravel(redoStack, undoStack));
+$("zoom-in").addEventListener("click", () => setZoom(zoom * 1.4));
+$("zoom-out").addEventListener("click", () => setZoom(zoom / 1.4));
+$("tap").addEventListener("pointerdown", () => { $("tap").classList.add("down"); tap(); });
+for (const event of ["pointerup", "pointerleave"]) $("tap").addEventListener(event, () => $("tap").classList.remove("down"));
+$("sel-drop").addEventListener("click", toggleDrop);
+$("sel-delete").addEventListener("click", deleteSelected);
+$("sel-strength").addEventListener("input", () => { for (const b of selected()) b.strength = Number($("sel-strength").value); drawBeats(); });
+$("sel-strength").addEventListener("change", commit);
+for (const [id, set] of [["sel-begin", setStart], ["sel-end", setEnd]]) $(id).addEventListener("change", () => {
+  const ms = parseTtmlTime($(id).value), i = trackBeats.findIndex((b) => b.sel);
+  if (ms === null) toast("Write the time like 0:42.100", true); else set(i, ms);
+  commit();
+});
+$("pick-audio").addEventListener("click", () => $("audio-file").click());
+$("pick-tbml").addEventListener("click", () => $("tbml-file").click());
+for (const id of ["audio-file", "tbml-file"]) $(id).addEventListener("change", async () => { const files = [...$(id).files]; $(id).value = ""; await loadFiles(files); });
+$("clear-beats").addEventListener("click", async () => {
+  if (!await sure("Clear the beats?", `All ${trackBeats.length} beats go. Undo brings them back.`, "Clear", "confirmClear")) return;
+  trackBeats = []; commit();
+  toast("Beats cleared");
+});
+document.querySelector(".youtube").addEventListener("submit", (e) => { e.preventDefault(); loadYouTube($("youtube").value); });
+$("file-name").addEventListener("input", () => { name = $("file-name").value || "Untitled"; $("name").textContent = name; store(); });
+$("download").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([tbmlOf(trackBeats, songLength())], { type: "application/xml" }));
+  link.download = `${name.replace(/[\\/:*?"<>|]/g, "_")}.tbml`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+});
+$("copy").addEventListener("click", () => copy(tbmlOf(trackBeats, songLength())));
+
+let dragDepth = 0;
+document.addEventListener("dragenter", () => { dragDepth++; document.body.classList.add("dropping"); });
+document.addEventListener("dragleave", () => { if (!--dragDepth) document.body.classList.remove("dropping"); });
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => { e.preventDefault(); dragDepth = 0; document.body.classList.remove("dropping"); loadFiles([...e.dataTransfer.files]); });
+
+// A clicked button doesn't keep the keyboard, so Space and Enter stay with the song.
+document.addEventListener("click", (e) => e.detail && e.target.closest("button")?.blur());
+document.addEventListener("keyup", () => $("tap").classList.remove("down"));
+// What each shortcut does. An action that answers false had nothing to do, and leaves the key to the browser.
+const nudge = (by) => selected().length > 0 && (moveSelected(by * settings.nudge), commit());
+const edgeAtPlayhead = (set) => selected().length === 1 && (set(trackBeats.findIndex((b) => b.sel), nowMs()), commit());
+const select = (test) => { trackBeats.forEach((b) => (b.sel = test(b))); drawBeats(); };
+const ACTIONS = {
+  "global.playPause": togglePlay, "global.playPauseWhileTyping": togglePlay, "timeline.playPause": togglePlay,
+  "global.seekBackward": () => seek(nowMs() - settings.seekStep), "global.seekForward": () => seek(nowMs() + settings.seekStep),
+  "global.seekBackwardFine": () => seek(nowMs() - settings.fineSeekStep), "global.seekForwardFine": () => seek(nowMs() + settings.fineSeekStep),
+  "global.togglePlaybackSpeed": () => rate.set(rate.value === 1 ? looks.slowRate : 1), "global.settings": () => openSettings(),
+  "global.goToImport": () => show("import"), "global.goToSync": () => show("sync"), "global.goToTimeline": () => show("timeline"), "global.goToExport": () => show("export"),
+  "global.undo": () => timeTravel(undoStack, redoStack), "global.redo": () => timeTravel(redoStack, undoStack), "global.redoAlternate": () => timeTravel(redoStack, undoStack),
+  "sync.tap": () => { $("tap").classList.add("down"); tap(); }, "sync.toggleDrop": () => toggleLatch("tap-drop"),
+  "timeline.toggleFollow": () => setSetting("follow", !settings.follow), "timeline.toggleSnap": () => setSetting("snap", !settings.snap), "timeline.toggleRollingEdit": () => setSetting("rolling", !settings.rolling),
+  "timeline.toggleClick": () => toggleLatch("click"), "timeline.toggleDrop": () => selected().length > 0 && toggleDrop(),
+  "timeline.selectWordAtPlayhead": () => { const at = nowMs(); select((b) => at >= b.start && at < b.end); }, "timeline.selectAll": () => select(() => true), "timeline.clearSelection": () => select(() => false),
+  "timeline.setWordBegin": () => edgeAtPlayhead(setStart), "timeline.setWordEnd": () => edgeAtPlayhead(setEnd),
+  "timeline.nudgeLeft": () => nudge(-1), "timeline.nudgeRight": () => nudge(1), "timeline.nudgeLeftFar": () => nudge(-5), "timeline.nudgeRightFar": () => nudge(5),
+  "timeline.deleteSelection": () => selected().length > 0 && deleteSelected(), "timeline.deleteSelectionAlternate": () => selected().length > 0 && deleteSelected(),
+};
+document.addEventListener("keydown", (e) => {
+  if (document.querySelector("dialog[open], :popover-open")) return;
+  const pressed = pressedKeys(e), on = e.target.closest?.("button, input") || document.body, typing = on.matches("input:not([type=range])");
+  if (!pressed) return;
+  if (typing && e.key === "Enter" && !pressed.mod) { if (on.id.startsWith("sel-")) on.blur(); return; }
+  if (on.matches("button") && ["Enter", " "].includes(e.key)) return; // reached with Tab: press that button
+  const found = KEYS.find(([id, place, , , whileTyping]) => (place === "global" || place === tab || (id === "timeline.playPause" && tab !== "sync")) && (!typing || whileTyping) && sameKeys(pressed, readKeys(currentKeys(id))));
+  if (!found) return;
+  if (e.repeat && !/seek|nudge/.test(found[0])) { e.preventDefault(); return; }
+  if (ACTIONS[found[0]]() !== false) e.preventDefault();
+});
+addEventListener("resize", () => { overviewBase = null; drawWave(); frame(); });
+
+try {
+  const before = JSON.parse(localStorage.getItem("tbml-composer"));
+  if (before?.beats.length) { ({ name, lengthMs, beats: trackBeats } = before); last = saved(); }
+} catch (_) { /* nothing saved yet */ }
+$("play").innerHTML = ICONS.play;
+applyTheme();
+applySettings();
+showKeys();
+show("import");
+if (trackBeats.length) toast("Your last beats are back. Add the audio again to hear them");
+</script>
+</body>
+</html>
